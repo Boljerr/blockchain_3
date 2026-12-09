@@ -75,6 +75,7 @@ contract TransitTicketingTest {
         VM.expectRevert(TransitTicketing.NotInspector.selector);
         VM.prank(INSPECTOR);
         ticketing.issueFine(PASSENGER);
+        assert(ticketing.fineCount() == 0);
     }
 
     function testInspectorCannotChangeOperatorSettings() public {
@@ -104,6 +105,34 @@ contract TransitTicketingTest {
         assert(!ticketing.isInspector(OTHER_PASSENGER));
         assert(ticketing.isInspector(INSPECTOR));
         assert(ticketing.fineAmountWei() == FINE_AMOUNT);
+    }
+
+    function testOperatorCannotSetZeroValues() public {
+        ticketing.setFineAmount(FINE_AMOUNT);
+
+        VM.expectRevert(TransitTicketing.InvalidInput.selector);
+        ticketing.addTicketType("Single", 0, SINGLE_VALIDITY);
+
+        VM.expectRevert(TransitTicketing.InvalidInput.selector);
+        ticketing.addTicketType("Single", SINGLE_PRICE, 0);
+
+        VM.expectRevert(TransitTicketing.InvalidInput.selector);
+        ticketing.addInspector(address(0));
+
+        VM.expectRevert(TransitTicketing.InvalidInput.selector);
+        ticketing.removeInspector(address(0));
+
+        VM.expectRevert(TransitTicketing.InvalidInput.selector);
+        ticketing.setFineAmount(0);
+
+        assert(ticketing.ticketTypeCount() == 0);
+        assert(!ticketing.isInspector(address(0)));
+        assert(ticketing.fineAmountWei() == FINE_AMOUNT);
+    }
+
+    function testDeploymentRequiresPositiveRefundWindow() public {
+        VM.expectRevert(TransitTicketing.InvalidInput.selector);
+        new TransitTicketing(0);
     }
 
     function testFirstPurchaseCreatesTicketZeroAndCreditsRefundableFunds() public {
@@ -253,6 +282,22 @@ contract TransitTicketingTest {
         VM.prank(INSPECTOR);
         ticketing.issueFine(PASSENGER);
         assert(ticketing.fineCount() == 1);
+    }
+
+    function testFineRequiresConfiguredAmountAndNonzeroPassenger() public {
+        ticketing.addInspector(INSPECTOR);
+        VM.expectRevert(TransitTicketing.InvalidInput.selector);
+        VM.prank(INSPECTOR);
+        ticketing.issueFine(PASSENGER);
+        assert(ticketing.finesOf(PASSENGER).length == 0);
+
+        ticketing.setFineAmount(FINE_AMOUNT);
+        VM.expectRevert(TransitTicketing.InvalidInput.selector);
+        VM.prank(INSPECTOR);
+        ticketing.issueFine(address(0));
+
+        assert(ticketing.fineCount() == 0);
+        assert(ticketing.finesOf(address(0)).length == 0);
     }
 
     function testOnlyFinedPassengerCanPayTheAmountSetAtIssuance() public {
