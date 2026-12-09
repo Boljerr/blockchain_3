@@ -1,113 +1,132 @@
-using System.Text.Json;
-using Nethereum.Contracts;
+using System.Text;
 using Nethereum.RPC.Eth.DTOs;
+using Nethereum.Util;
 using Nethereum.Web3;
+using Nethereum.Web3.Accounts;
 using Nethereum.Web3.Accounts.Basic;
+using TransitTicketing.Cli;
 
-if (args is not ["deploy-local"])
-{
-    Console.Error.WriteLine("Usage: dotnet run --project src/TransitTicketing.Cli -- deploy-local");
-    return 1;
-}
+const string localRpcUrl = "http://127.0.0.1:8545";
+const string defaultSepoliaRpcUrl = "https://ethereum-sepolia-rpc.publicnode.com";
 
 try
 {
-    await DeployLocalAsync();
-    return 0;
+    switch (args)
+    {
+        case ["deploy-local"]:
+            await DeployLocalAsync();
+            return 0;
+        case ["deploy-sepolia", var keystorePath, var inspectorAddress]:
+            await DeploySepoliaAsync(keystorePath, inspectorAddress);
+            return 0;
+        case ["deploy-sepolia", var keystorePath, var inspectorAddress, "--resume", var deploymentHash]:
+            await DeploySepoliaAsync(keystorePath, inspectorAddress, deploymentHash);
+            return 0;
+        case ["advance-time", var secondsText]:
+            if (!uint.TryParse(secondsText, out uint seconds) || seconds == 0)
+                throw new ArgumentException("advance-time requires a positive whole number of seconds.");
+
+            await AdvanceTimeAsync(seconds);
+            return 0;
+        default:
+            Console.Error.WriteLine("Usage: dotnet run --project src/TransitTicketing.Cli -- <command>");
+            Console.Error.WriteLine("Commands: deploy-local, deploy-sepolia <keystore-path> <inspector-address> [--resume <deployment-hash>], advance-time <seconds>");
+            return 1;
+    }
 }
 catch (Exception error)
 {
-    Console.Error.WriteLine($"Local deployment failed. {error.Message}");
+    Console.Error.WriteLine($"{args[0]} failed. {error.Message}");
     return 1;
+}
+
+static async Task<Web3> ConnectToChainAsync(string rpcUrl, int expectedChainId)
+{
+    var node = new Web3(rpcUrl);
+    var chainId = await node.Eth.ChainId.SendRequestAsync();
+    if (chainId.Value != expectedChainId)
+        throw new InvalidOperationException($"Expected chain {expectedChainId}, got {chainId.Value}.");
+
+    return node;
+}
+
+static async Task AdvanceTimeAsync(uint seconds)
+{
+    var node = await ConnectToChainAsync(localRpcUrl, DeploymentSeed.Local.ChainId);
+    string clientVersion = await node.Client.SendRequestAsync<string>("web3_clientVersion");
+    if (!clientVersion.StartsWith("anvil/", StringComparison.OrdinalIgnoreCase))
+        throw new InvalidOperationException($"Expected Anvil at {localRpcUrl}, got {clientVersion}.");
+
+    await node.Client.SendRequestAsync<object>("evm_increaseTime", null, seconds);
+    await node.Client.SendRequestAsync<object>("evm_mine");
+
+    var block = await node.Eth.Blocks.GetBlockWithTransactionsHashesByNumber.SendRequestAsync(BlockParameter.CreateLatest());
+    Console.WriteLine($"Advanced Anvil by {seconds} seconds. Block {block.Number.Value} has Unix timestamp {block.Timestamp.Value}.");
 }
 
 static async Task DeployLocalAsync()
 {
-    const string rpcUrl = "http://127.0.0.1:8545";
-    const int localChainId = 31337;
-    const uint refundWindowSeconds = 600;
-    const string artifactPath = "out/TransitTicketing.sol/TransitTicketing.json";
-
-    if (!File.Exists(artifactPath))
-        throw new FileNotFoundException($"Run forge build from the repository root to create {artifactPath}.");
-
-    using var artifact = JsonDocument.Parse(await File.ReadAllTextAsync(artifactPath));
-    string abi = artifact.RootElement.GetProperty("abi").GetRawText();
-    string bytecode = artifact.RootElement.GetProperty("bytecode").GetProperty("object").GetString()
-        ?? throw new InvalidDataException("The Forge artifact is missing deployment bytecode.");
-
-    var node = new Web3(rpcUrl);
-    var chainId = await node.Eth.ChainId.SendRequestAsync();
-    if (chainId.Value != localChainId)
-        throw new InvalidOperationException($"Expected Anvil chain {localChainId} at {rpcUrl}, got {chainId.Value}.");
-
+    var seed = DeploymentSeed.Local;
+    var artifact = await ContractDeployment.ReadArtifactAsync();
+    var node = await ConnectToChainAsync(localRpcUrl, seed.ChainId);
     string[] accounts = await node.Eth.Accounts.SendRequestAsync();
     if (accounts.Length < 4)
         throw new InvalidOperationException("Anvil must expose at least four local accounts.");
 
-    string operatorAddress = accounts[0];
-    string inspectorAddress = accounts[1];
-    var web3 = new Web3(new BasicAccount(operatorAddress), node.Client);
-    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-
-    var deployment = new DeployContractTransactionBuilder().BuildTransaction(
-        abi, bytecode, operatorAddress, [refundWindowSeconds]);
-    var receipt = await SendConfirmedAsync("Deploy TransitTicketing", deployment);
-    string address = receipt.ContractAddress;
-    if (string.IsNullOrEmpty(address))
-        throw new InvalidOperationException("The deployment receipt is missing the contract address.");
-
-    var contract = web3.Eth.GetContract(abi, address);
-    var addTicketType = contract.GetFunction("addTicketType");
-    await SendConfirmedAsync("Add Single", addTicketType.CreateTransactionInput(
-        operatorAddress, "Single", Web3.Convert.ToWei(0.001m), 90u * 60));
-    await SendConfirmedAsync("Add Day Pass", addTicketType.CreateTransactionInput(
-        operatorAddress, "Day Pass", Web3.Convert.ToWei(0.004m), 24u * 60 * 60));
-    await SendConfirmedAsync("Set fine amount", contract.GetFunction("setFineAmount").CreateTransactionInput(
-        operatorAddress, Web3.Convert.ToWei(0.01m)));
-    await SendConfirmedAsync("Register inspector", contract.GetFunction("addInspector").CreateTransactionInput(
-        operatorAddress, inspectorAddress));
-
-    long deployBlock = (long)receipt.BlockNumber.Value;
-    string metadata = JsonSerializer.Serialize(
-        new { network = "localhost", chainId = localChainId, address, deployBlock },
-        new JsonSerializerOptions { WriteIndented = true });
-    string metadataPath = await WriteDeploymentAsync(metadata);
-
-    Console.WriteLine($"Contract {address} deployed at block {deployBlock}");
-    Console.WriteLine($"Operator (#0): {operatorAddress}");
-    Console.WriteLine($"Inspector (#1): {inspectorAddress}");
+    Console.WriteLine($"Operator (#0): {accounts[0]}");
+    Console.WriteLine($"Inspector (#1): {accounts[1]}");
     Console.WriteLine($"Passenger (#2): {accounts[2]}");
     Console.WriteLine($"Passenger (#3): {accounts[3]}");
-    Console.WriteLine($"Android metadata: {metadataPath}");
 
-    async Task<TransactionReceipt> SendConfirmedAsync(string operation, TransactionInput transaction)
-    {
-        transaction.Gas = await web3.TransactionManager.EstimateGasAsync(transaction);
-        var confirmed = await web3.TransactionManager.SendTransactionAndWaitForReceiptAsync(transaction, timeout.Token);
-        if (confirmed.Status?.Value != 1)
-            throw new InvalidOperationException($"{operation} reverted in transaction {confirmed.TransactionHash}.");
-
-        Console.WriteLine($"{operation}: {confirmed.TransactionHash}");
-        return confirmed;
-    }
+    var web3 = new Web3(new BasicAccount(accounts[0]), node.Client);
+    await ContractDeployment.DeployAndSeedAsync(artifact, web3, accounts[1], seed);
 }
 
-static async Task<string> WriteDeploymentAsync(string metadata)
+static async Task DeploySepoliaAsync(string keystorePath, string inspectorAddress, string? deploymentHash = null)
 {
-    string directory = Path.GetFullPath("out/local");
-    Directory.CreateDirectory(directory);
-    string deploymentPath = Path.Combine(directory, "deployment.json");
-    string temporaryPath = Path.Combine(directory, $"deployment-{Guid.NewGuid():N}.tmp");
-    try
+    if (!File.Exists(keystorePath))
+        throw new FileNotFoundException("The operator keystore file was not found.");
+
+    if (!AddressUtil.Current.IsValidEthereumAddressHexFormat(inspectorAddress) ||
+        inspectorAddress == "0x0000000000000000000000000000000000000000")
     {
-        await File.WriteAllTextAsync(temporaryPath, metadata);
-        File.Move(temporaryPath, deploymentPath, overwrite: true);
-    }
-    finally
-    {
-        File.Delete(temporaryPath);
+        throw new ArgumentException("Enter a nonzero Ethereum address for the inspector.");
     }
 
-    return deploymentPath;
+    var seed = DeploymentSeed.Sepolia;
+    var artifact = await ContractDeployment.ReadArtifactAsync();
+    string rpcUrl = Environment.GetEnvironmentVariable("SEPOLIA_RPC_URL") ?? defaultSepoliaRpcUrl;
+    var node = await ConnectToChainAsync(rpcUrl, seed.ChainId);
+    string keystoreJson = await File.ReadAllTextAsync(keystorePath);
+    var account = Account.LoadFromKeyStore(keystoreJson, ReadKeystorePassword(), seed.ChainId);
+    var web3 = new Web3(account, node.Client);
+    // The latest-block strategy avoids fee history requests ahead of a lagging RPC replica.
+    web3.TransactionManager.Fee1559SuggestionStrategy = web3.FeeSuggestion.GetSimpleFeeSuggestionStrategy();
+
+    Console.WriteLine($"Operator: {account.Address}");
+    Console.WriteLine($"Inspector: {inspectorAddress}");
+    await ContractDeployment.DeployAndSeedAsync(artifact, web3, inspectorAddress, seed, deploymentHash);
+}
+
+static string ReadKeystorePassword()
+{
+    if (Console.IsInputRedirected)
+        throw new InvalidOperationException("Run deploy-sepolia in an interactive terminal to unlock the keystore.");
+
+    Console.Write("Operator keystore password: ");
+    var password = new StringBuilder();
+    while (true)
+    {
+        var key = Console.ReadKey(intercept: true);
+        if (key.Key == ConsoleKey.Enter)
+        {
+            Console.WriteLine();
+            return password.ToString();
+        }
+
+        if (key.Key == ConsoleKey.Backspace && password.Length > 0)
+            password.Length--;
+        else if (!char.IsControl(key.KeyChar))
+            password.Append(key.KeyChar);
+    }
 }
