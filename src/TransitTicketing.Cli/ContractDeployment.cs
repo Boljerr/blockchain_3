@@ -1,8 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
 using Nethereum.Contracts;
-using Nethereum.Hex.HexTypes;
-using Nethereum.JsonRpc.Client;
 using Nethereum.RPC.Eth.DTOs;
 using Nethereum.Web3;
 
@@ -31,14 +29,14 @@ internal static class ContractDeployment
 
         bool isSepolia = seed.ChainId == DeploymentSeed.Sepolia.ChainId;
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(isSepolia ? 5 : 1));
-        HexBigInteger? lastConfirmedBlock = null;
+        var transactions = new ConfirmedTransactions(seed.ChainId);
 
         var receipt = existingDeployment ?? await SendConfirmedAsync("Deploy TransitTicketing",
             new DeployContractTransactionBuilder().BuildTransaction(
                 artifact.Abi, artifact.Bytecode, operatorAddress, [seed.RefundWindowSeconds]));
         var metadata = DeploymentMetadata.FromReceipt(seed.Network, seed.ChainId, receipt);
         Console.WriteLine($"Contract {metadata.Address} deployed at block {metadata.DeployBlock}");
-        lastConfirmedBlock = receipt.BlockNumber;
+        transactions.LastConfirmedBlock = receipt.BlockNumber;
 
         var contract = web3.Eth.GetContract(artifact.Abi, metadata.Address);
         var fineAmount = Web3.Convert.ToWei(0.01m);
@@ -63,8 +61,9 @@ internal static class ContractDeployment
         async Task<(int ExistingTypes, bool FineConfigured, bool InspectorRegistered)> ReadSepoliaSeedAsync()
         {
             var latestBlock = await web3.Eth.Blocks.GetBlockNumber.SendRequestAsync();
-            lastConfirmedBlock = latestBlock.Value > receipt.BlockNumber.Value ? latestBlock : receipt.BlockNumber;
-            var block = new BlockParameter(lastConfirmedBlock);
+            var confirmedBlock = latestBlock.Value > receipt.BlockNumber.Value ? latestBlock : receipt.BlockNumber;
+            transactions.LastConfirmedBlock = confirmedBlock;
+            var block = new BlockParameter(confirmedBlock);
             string operatorOnChain = await contract.GetFunction("operator").CallAsync<string>(block);
             var refundWindowOnChain = await contract.GetFunction("refundWindow").CallAsync<uint>(block);
             if (!string.Equals(operatorOnChain, operatorAddress, StringComparison.OrdinalIgnoreCase) ||
@@ -97,44 +96,8 @@ internal static class ContractDeployment
             return ((int)count, currentFine != 0, inspectorOnChain);
         }
 
-        async Task<TransactionReceipt> SendConfirmedAsync(string operation, TransactionInput transaction)
-        {
-            // A load-balanced RPC may estimate at a block before the previous transaction.
-            transaction.Gas = lastConfirmedBlock is null
-                ? await web3.TransactionManager.EstimateGasAsync(transaction)
-                : await EstimateGasAtBlockAsync(web3, transaction, lastConfirmedBlock, timeout.Token);
-            if (isSepolia)
-                transaction.MaxPriorityFeePerGas = await web3.Client.SendRequestAsync<HexBigInteger>("eth_maxPriorityFeePerGas");
-
-            timeout.Token.ThrowIfCancellationRequested();
-            string hash = await web3.TransactionManager.SendTransactionAsync(transaction);
-            Console.WriteLine($"{operation}: {hash}");
-            var confirmed = await web3.TransactionManager.TransactionReceiptService.PollForReceiptAsync(hash, timeout.Token);
-            if (confirmed.Status?.Value != 1)
-                throw new InvalidOperationException($"{operation} reverted in transaction {confirmed.TransactionHash}.");
-
-            lastConfirmedBlock = confirmed.BlockNumber;
-            return confirmed;
-        }
-    }
-
-    private static async Task<HexBigInteger> EstimateGasAtBlockAsync(
-        Web3 web3, TransactionInput transaction, HexBigInteger block, CancellationToken cancellationToken)
-    {
-        for (int attempt = 0; ; attempt++)
-        {
-            try
-            {
-                return await web3.Client.SendRequestAsync<HexBigInteger>("eth_estimateGas", null, transaction, block.HexValue);
-            }
-            catch (RpcResponseException error) when (attempt < 5 &&
-                (error.Message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
-                 error.Message.Contains("unknown block", StringComparison.OrdinalIgnoreCase) ||
-                 error.Message.Contains("beyond head block", StringComparison.OrdinalIgnoreCase)))
-            {
-                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
-            }
-        }
+        Task<TransactionReceipt> SendConfirmedAsync(string operation, TransactionInput transaction) =>
+            transactions.SendAsync(web3, operation, transaction, timeout.Token);
     }
 
     internal static async Task<(string Abi, string Bytecode)> ReadArtifactAsync()

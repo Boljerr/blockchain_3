@@ -22,6 +22,12 @@ try
         case ["deploy-sepolia", var keystorePath, var inspectorAddress, "--resume", var deploymentHash]:
             await DeploySepoliaAsync(keystorePath, inspectorAddress, deploymentHash);
             return 0;
+        case ["gas-scenario"]:
+            await RunLocalGasScenarioAsync();
+            return 0;
+        case ["gas-scenario", "--sepolia", var operatorKeystore, var inspectorKeystore, var passengerKeystore]:
+            await RunSepoliaGasScenarioAsync(operatorKeystore, inspectorKeystore, passengerKeystore);
+            return 0;
         case ["advance-time", var secondsText]:
             if (!uint.TryParse(secondsText, out uint seconds) || seconds == 0)
                 throw new ArgumentException("advance-time requires a positive whole number of seconds.");
@@ -31,6 +37,7 @@ try
         default:
             Console.Error.WriteLine("Usage: dotnet run --project src/TransitTicketing.Cli -- <command>");
             Console.Error.WriteLine("Commands: deploy-local, deploy-sepolia <keystore-path> <inspector-address> [--resume <deployment-hash>], advance-time <seconds>");
+            Console.Error.WriteLine("          gas-scenario [--sepolia <operator-keystore> <inspector-keystore> <passenger-keystore>]");
             return 1;
     }
 }
@@ -69,9 +76,7 @@ static async Task DeployLocalAsync()
     var seed = DeploymentSeed.Local;
     var artifact = await ContractDeployment.ReadArtifactAsync();
     var node = await ConnectToChainAsync(localRpcUrl, seed.ChainId);
-    string[] accounts = await node.Eth.Accounts.SendRequestAsync();
-    if (accounts.Length < 4)
-        throw new InvalidOperationException("Anvil must expose at least four local accounts.");
+    string[] accounts = await ReadLocalAccountsAsync(node);
 
     Console.WriteLine($"Operator (#0): {accounts[0]}");
     Console.WriteLine($"Inspector (#1): {accounts[1]}");
@@ -95,25 +100,66 @@ static async Task DeploySepoliaAsync(string keystorePath, string inspectorAddres
 
     var seed = DeploymentSeed.Sepolia;
     var artifact = await ContractDeployment.ReadArtifactAsync();
-    string rpcUrl = Environment.GetEnvironmentVariable("SEPOLIA_RPC_URL") ?? defaultSepoliaRpcUrl;
-    var node = await ConnectToChainAsync(rpcUrl, seed.ChainId);
-    string keystoreJson = await File.ReadAllTextAsync(keystorePath);
-    var account = Account.LoadFromKeyStore(keystoreJson, ReadKeystorePassword(), seed.ChainId);
-    var web3 = new Web3(account, node.Client);
-    // The latest-block strategy avoids fee history requests ahead of a lagging RPC replica.
-    web3.TransactionManager.Fee1559SuggestionStrategy = web3.FeeSuggestion.GetSimpleFeeSuggestionStrategy();
+    var node = await ConnectToSepoliaAsync();
+    var web3 = await OpenSepoliaWalletAsync(node, keystorePath, "Operator");
 
-    Console.WriteLine($"Operator: {account.Address}");
+    Console.WriteLine($"Operator: {web3.TransactionManager.Account.Address}");
     Console.WriteLine($"Inspector: {inspectorAddress}");
     await ContractDeployment.DeployAndSeedAsync(artifact, web3, inspectorAddress, seed, deploymentHash);
 }
 
-static string ReadKeystorePassword()
+static async Task RunLocalGasScenarioAsync()
+{
+    var seed = DeploymentSeed.Local;
+    var artifact = await ContractDeployment.ReadArtifactAsync();
+    var node = await ConnectToChainAsync(localRpcUrl, seed.ChainId);
+    string[] accounts = await ReadLocalAccountsAsync(node);
+    await GasScenario.RunAsync(artifact, seed,
+        new Web3(new BasicAccount(accounts[0]), node.Client),
+        new Web3(new BasicAccount(accounts[1]), node.Client),
+        new Web3(new BasicAccount(accounts[2]), node.Client));
+}
+
+static async Task RunSepoliaGasScenarioAsync(string operatorKeystore, string inspectorKeystore, string passengerKeystore)
+{
+    var artifact = await ContractDeployment.ReadArtifactAsync();
+    var node = await ConnectToSepoliaAsync();
+    var operatorWallet = await OpenSepoliaWalletAsync(node, operatorKeystore, "Operator");
+    var inspectorWallet = await OpenSepoliaWalletAsync(node, inspectorKeystore, "Inspector");
+    var passengerWallet = await OpenSepoliaWalletAsync(node, passengerKeystore, "Passenger");
+    await GasScenario.RunAsync(artifact, DeploymentSeed.Sepolia, operatorWallet, inspectorWallet, passengerWallet);
+}
+
+static async Task<string[]> ReadLocalAccountsAsync(Web3 node)
+{
+    string[] accounts = await node.Eth.Accounts.SendRequestAsync();
+    if (accounts.Length < 4)
+        throw new InvalidOperationException("Anvil must expose at least four local accounts.");
+    return accounts;
+}
+
+static Task<Web3> ConnectToSepoliaAsync()
+{
+    string rpcUrl = Environment.GetEnvironmentVariable("SEPOLIA_RPC_URL") ?? defaultSepoliaRpcUrl;
+    return ConnectToChainAsync(rpcUrl, DeploymentSeed.Sepolia.ChainId);
+}
+
+static async Task<Web3> OpenSepoliaWalletAsync(Web3 node, string keystorePath, string role)
+{
+    string keystoreJson = await File.ReadAllTextAsync(keystorePath);
+    var account = Account.LoadFromKeyStore(keystoreJson, ReadKeystorePassword(role), DeploymentSeed.Sepolia.ChainId);
+    var web3 = new Web3(account, node.Client);
+    // The latest-block strategy avoids fee history requests ahead of a lagging RPC replica.
+    web3.TransactionManager.Fee1559SuggestionStrategy = web3.FeeSuggestion.GetSimpleFeeSuggestionStrategy();
+    return web3;
+}
+
+static string ReadKeystorePassword(string role)
 {
     if (Console.IsInputRedirected)
-        throw new InvalidOperationException("Run deploy-sepolia in an interactive terminal to unlock the keystore.");
+        throw new InvalidOperationException("Use an interactive terminal to unlock the keystore.");
 
-    Console.Write("Operator keystore password: ");
+    Console.Write($"{role} keystore password: ");
     var password = new StringBuilder();
     while (true)
     {
