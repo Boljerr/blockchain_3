@@ -5,4 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Nethereum.Web3" Version="[7.0.0]" />
+    <!-- Nethereum's allowed range otherwise resolves to a vulnerable version. -->
+    <PackageReference Include="Newtonsoft.Json" Version="[13.0.4]" />
+  </ItemGroup>
 </Project>
