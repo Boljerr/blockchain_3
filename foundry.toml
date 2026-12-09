@@ -1,0 +1,3 @@
+[profile.default]
+solc = "0.8.39"
+evm_version = "prague"

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/TransitTicketing.Cli/TransitTicketing.Cli.csproj" />
+  <Project Path="tests/TransitTicketing.Tests/TransitTicketing.Tests.csproj" />
+</Solution>

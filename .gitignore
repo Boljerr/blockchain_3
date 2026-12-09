@@ -33,3 +33,9 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# .NET and Foundry build outputs
+bin/
+obj/
+/out/
+/cache/
