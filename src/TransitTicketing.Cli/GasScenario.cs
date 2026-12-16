@@ -1,8 +1,4 @@
-using System.Diagnostics;
-using System.Globalization;
 using System.Numerics;
-using System.Security.Cryptography;
-using System.Text.Json;
 using Nethereum.Contracts;
 using Nethereum.Hex.HexTypes;
 using Nethereum.RPC.Eth.DTOs;
@@ -13,80 +9,61 @@ namespace TransitTicketing.Cli;
 internal static class GasScenario
 {
     internal static async Task RunAsync(
-        (string Abi, string Bytecode) artifact, DeploymentSeed network,
+        (string Abi, string Bytecode) artifact, string network, int chainId,
         Web3 operatorWallet, Web3 inspectorWallet, Web3 passengerWallet)
     {
         string operatorAddress = operatorWallet.TransactionManager.Account.Address;
         string inspectorAddress = inspectorWallet.TransactionManager.Account.Address;
         string passengerAddress = passengerWallet.TransactionManager.Account.Address;
-        string[] addresses = [operatorAddress, inspectorAddress, passengerAddress];
-        if (addresses.Distinct(StringComparer.OrdinalIgnoreCase).Count() != addresses.Length)
+        if (string.Equals(operatorAddress, inspectorAddress, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(operatorAddress, passengerAddress, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(inspectorAddress, passengerAddress, StringComparison.OrdinalIgnoreCase))
+        {
             throw new ArgumentException("Use different wallets for the operator, inspector and passenger.");
+        }
 
-        string revision = await ReadGitAsync("rev-parse HEAD");
-        bool workingTreeDirty = (await ReadGitAsync("status --porcelain")).Length != 0;
-        string bytecodeSha256 = Convert.ToHexString(SHA256.HashData(Convert.FromHexString(artifact.Bytecode.AsSpan(2))));
-        string directory = Path.GetFullPath(Path.Combine("out", "gas"));
-        Directory.CreateDirectory(directory);
+        const uint refundWindowSeconds = 10 * 60;
+        const uint ticketValiditySeconds = 5 * 60;
+        BigInteger ticketPriceWei = Web3.Convert.ToWei(0.001m);
+        BigInteger fineAmountWei = Web3.Convert.ToWei(0.01m);
+        BigInteger noPayment = BigInteger.Zero;
 
-        const uint refundWindowSeconds = 600;
-        const uint validitySeconds = 300;
-        var priceWei = Web3.Convert.ToWei(0.001m);
-        var fineWei = Web3.Convert.ToWei(0.01m);
-        var transactions = new ConfirmedTransactions(network.ChainId);
+        var transactions = new ConfirmedTransactions(chainId);
         var deployment = new DeployContractTransactionBuilder().BuildTransaction(
-            artifact.Abi, artifact.Bytecode, operatorAddress, [refundWindowSeconds]);
+            artifact.Abi, artifact.Bytecode, operatorAddress, new object[] { refundWindowSeconds });
         var deployReceipt = await SendAsync(operatorWallet, "Deploy gas scenario", deployment);
-        var metadata = DeploymentMetadata.FromReceipt(network.Network, network.ChainId, deployReceipt);
+        var metadata = DeploymentMetadata.FromReceipt(network, chainId, deployReceipt);
+        Console.WriteLine($"Gas scenario on {network} (chain {chainId}), contract {metadata.Address}, block {metadata.DeployBlock}");
         var contract = operatorWallet.Eth.GetContract(artifact.Abi, metadata.Address);
-        string reportPath = Path.Combine(directory, $"{metadata.Network}-{metadata.Address}.json");
-        var measurements = new List<GasMeasurement>();
-        bool completed = false;
 
-        try
-        {
-            await SendAsync(operatorWallet, "Set fine amount",
-                contract.GetFunction("setFineAmount").CreateTransactionInput(operatorAddress, fineWei));
-            await SendAsync(operatorWallet, "Register inspector",
-                contract.GetFunction("addInspector").CreateTransactionInput(operatorAddress, inspectorAddress));
+        var setFine = contract.GetFunction("setFineAmount");
+        var setFineTransaction = setFine.CreateTransactionInput(operatorAddress, fineAmountWei);
+        await SendAsync(operatorWallet, "Set fine amount", setFineTransaction);
 
-            await MeasureAsync(operatorWallet, "Add ticket type", "addTicketType", 0, "Demo Single", priceWei, validitySeconds);
-            await MeasureAsync(passengerWallet, "First purchase", "buyTicket", priceWei, 0);
-            await MeasureAsync(passengerWallet, "Second purchase", "buyTicket", priceWei, 0);
-            await MeasureAsync(passengerWallet, "Refund second ticket", "refund", 0, 1);
-            // Fine the passenger while their remaining ticket is still unactivated.
-            await MeasureAsync(inspectorWallet, "Issue fine", "issueFine", 0, passengerAddress);
-            await MeasureAsync(passengerWallet, "Pay fine", "payFine", fineWei, 0);
-            await MeasureAsync(passengerWallet, "Activate first ticket", "activate", 0, 0);
-            await MeasureAsync(operatorWallet, "Withdraw earnings", "withdraw", 0, priceWei + fineWei);
-            completed = true;
-        }
-        finally
-        {
-            var report = new
-            {
-                metadata.Network,
-                metadata.ChainId,
-                metadata.Address,
-                metadata.DeployBlock,
-                DeployHash = deployReceipt.TransactionHash,
-                Revision = revision,
-                WorkingTreeDirty = workingTreeDirty,
-                BytecodeSha256 = bytecodeSha256,
-                RefundWindowSeconds = refundWindowSeconds,
-                ValiditySeconds = validitySeconds,
-                TicketPriceWei = priceWei.ToString(CultureInfo.InvariantCulture),
-                FineAmountWei = fineWei.ToString(CultureInfo.InvariantCulture),
-                Completed = completed,
-                Measurements = measurements
-            };
-            await File.WriteAllTextAsync(reportPath, JsonSerializer.Serialize(report, new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                WriteIndented = true
-            }));
-            Console.WriteLine($"Gas report: {reportPath}");
-        }
+        var addInspector = contract.GetFunction("addInspector");
+        var addInspectorTransaction = addInspector.CreateTransactionInput(operatorAddress, inspectorAddress);
+        await SendAsync(operatorWallet, "Register inspector", addInspectorTransaction);
+
+        // Ticket type, ticket, and fine IDs each start at zero on a fresh contract.
+        const int ticketTypeId = 0;
+        const int firstTicketId = 0;
+        const int secondTicketId = 1;
+        const int fineId = 0;
+
+        Console.WriteLine("Operation | Gas used | Gas price (wei per gas) | Fee (wei) | Value sent (wei) | Transaction hash");
+        await SendAndPrintGasAsync(operatorWallet, "Add ticket type", "addTicketType",
+            noPayment, "Demo Single", ticketPriceWei, ticketValiditySeconds);
+        await SendAndPrintGasAsync(passengerWallet, "First purchase", "buyTicket", ticketPriceWei, ticketTypeId);
+        await SendAndPrintGasAsync(passengerWallet, "Second purchase", "buyTicket", ticketPriceWei, ticketTypeId);
+        await SendAndPrintGasAsync(passengerWallet, "Refund second ticket", "refund", noPayment, secondTicketId);
+
+        // Fine the passenger while their remaining ticket is still unactivated.
+        await SendAndPrintGasAsync(inspectorWallet, "Issue fine", "issueFine", noPayment, passengerAddress);
+        await SendAndPrintGasAsync(passengerWallet, "Pay fine", "payFine", fineAmountWei, fineId);
+        await SendAndPrintGasAsync(passengerWallet, "Activate first ticket", "activate", noPayment, firstTicketId);
+
+        BigInteger earningsWei = ticketPriceWei + fineAmountWei;
+        await SendAndPrintGasAsync(operatorWallet, "Withdraw earnings", "withdraw", noPayment, earningsWei);
 
         async Task<TransactionReceipt> SendAsync(Web3 wallet, string operation, TransactionInput transaction)
         {
@@ -94,37 +71,21 @@ internal static class GasScenario
             return await transactions.SendAsync(wallet, operation, transaction, timeout.Token);
         }
 
-        async Task MeasureAsync(Web3 wallet, string operation, string function, BigInteger valueWei, params object[] arguments)
+        async Task SendAndPrintGasAsync(
+            Web3 wallet, string operation, string functionName, BigInteger paymentWei, params object[] arguments)
         {
-            var transaction = contract.GetFunction(function).CreateTransactionInput(
-                wallet.TransactionManager.Account.Address, null, new HexBigInteger(valueWei), arguments);
+            string senderAddress = wallet.TransactionManager.Account.Address;
+            var function = contract.GetFunction(functionName);
+            var transaction = function.CreateTransactionInput(
+                senderAddress, null, new HexBigInteger(paymentWei), arguments);
             var receipt = await SendAsync(wallet, operation, transaction);
             if (receipt.GasUsed is null || receipt.EffectiveGasPrice is null)
                 throw new InvalidOperationException($"Receipt {receipt.TransactionHash} is missing gas data.");
 
-            measurements.Add(new GasMeasurement(operation, receipt.TransactionHash, (long)receipt.GasUsed.Value,
-                receipt.EffectiveGasPrice.Value.ToString(CultureInfo.InvariantCulture),
-                (receipt.GasUsed.Value * receipt.EffectiveGasPrice.Value).ToString(CultureInfo.InvariantCulture),
-                valueWei.ToString(CultureInfo.InvariantCulture)));
+            var gasUsed = receipt.GasUsed.Value;
+            var gasPriceWei = receipt.EffectiveGasPrice.Value;
+            var feeWei = gasUsed * gasPriceWei;
+            Console.WriteLine($"{operation} | {gasUsed} | {gasPriceWei} | {feeWei} | {paymentWei} | {receipt.TransactionHash}");
         }
     }
-
-    private static async Task<string> ReadGitAsync(string arguments)
-    {
-        using var git = Process.Start(new ProcessStartInfo("git", arguments)
-        {
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        }) ?? throw new InvalidOperationException("Could not start Git.");
-        string output = await git.StandardOutput.ReadToEndAsync();
-        await git.WaitForExitAsync();
-        if (git.ExitCode != 0)
-            throw new InvalidOperationException("Run the gas scenario from a Git checkout to record the revision.");
-
-        return output.Trim();
-    }
-
-    private sealed record GasMeasurement(
-        string Operation, string TransactionHash, long GasUsed, string EffectiveGasPrice, string FeeWei, string ValueWei);
 }

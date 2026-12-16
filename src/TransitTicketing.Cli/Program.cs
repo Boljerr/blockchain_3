@@ -19,9 +19,6 @@ try
         case ["deploy-sepolia", var keystorePath, var inspectorAddress]:
             await DeploySepoliaAsync(keystorePath, inspectorAddress);
             return 0;
-        case ["deploy-sepolia", var keystorePath, var inspectorAddress, "--resume", var deploymentHash]:
-            await DeploySepoliaAsync(keystorePath, inspectorAddress, deploymentHash);
-            return 0;
         case ["gas-scenario"]:
             await RunLocalGasScenarioAsync();
             return 0;
@@ -36,8 +33,8 @@ try
             return 0;
         default:
             Console.Error.WriteLine("Usage: dotnet run --project src/TransitTicketing.Cli -- <command>");
-            Console.Error.WriteLine("Commands: deploy-local, deploy-sepolia <keystore-path> <inspector-address> [--resume <deployment-hash>], advance-time <seconds>");
-            Console.Error.WriteLine("          gas-scenario [--sepolia <operator-keystore> <inspector-keystore> <passenger-keystore>]");
+            Console.Error.WriteLine("Commands: deploy-local, deploy-sepolia <keystore-path> <inspector-address>, advance-time <seconds>");
+            Console.Error.WriteLine("gas-scenario [--sepolia <operator-keystore> <inspector-keystore> <passenger-keystore>]");
             return 1;
     }
 }
@@ -59,7 +56,7 @@ static async Task<Web3> ConnectToChainAsync(string rpcUrl, int expectedChainId)
 
 static async Task AdvanceTimeAsync(uint seconds)
 {
-    var node = await ConnectToChainAsync(localRpcUrl, DeploymentSeed.Local.ChainId);
+    var node = await ConnectToChainAsync(localRpcUrl, ContractDeployment.LocalChainId);
     string clientVersion = await node.Client.SendRequestAsync<string>("web3_clientVersion");
     if (!clientVersion.StartsWith("anvil/", StringComparison.OrdinalIgnoreCase))
         throw new InvalidOperationException($"Expected Anvil at {localRpcUrl}, got {clientVersion}.");
@@ -73,9 +70,8 @@ static async Task AdvanceTimeAsync(uint seconds)
 
 static async Task DeployLocalAsync()
 {
-    var seed = DeploymentSeed.Local;
     var artifact = await ContractDeployment.ReadArtifactAsync();
-    var node = await ConnectToChainAsync(localRpcUrl, seed.ChainId);
+    var node = await ConnectToChainAsync(localRpcUrl, ContractDeployment.LocalChainId);
     string[] accounts = await ReadLocalAccountsAsync(node);
 
     Console.WriteLine($"Operator (#0): {accounts[0]}");
@@ -84,10 +80,10 @@ static async Task DeployLocalAsync()
     Console.WriteLine($"Passenger (#3): {accounts[3]}");
 
     var web3 = new Web3(new BasicAccount(accounts[0]), node.Client);
-    await ContractDeployment.DeployAndSeedAsync(artifact, web3, accounts[1], seed);
+    await ContractDeployment.DeployAndSeedAsync(artifact, web3, accounts[1], ContractDeployment.LocalChainId);
 }
 
-static async Task DeploySepoliaAsync(string keystorePath, string inspectorAddress, string? deploymentHash = null)
+static async Task DeploySepoliaAsync(string keystorePath, string inspectorAddress)
 {
     if (!File.Exists(keystorePath))
         throw new FileNotFoundException("The operator keystore file was not found.");
@@ -98,23 +94,21 @@ static async Task DeploySepoliaAsync(string keystorePath, string inspectorAddres
         throw new ArgumentException("Enter a nonzero Ethereum address for the inspector.");
     }
 
-    var seed = DeploymentSeed.Sepolia;
     var artifact = await ContractDeployment.ReadArtifactAsync();
     var node = await ConnectToSepoliaAsync();
     var web3 = await OpenSepoliaWalletAsync(node, keystorePath, "Operator");
 
     Console.WriteLine($"Operator: {web3.TransactionManager.Account.Address}");
     Console.WriteLine($"Inspector: {inspectorAddress}");
-    await ContractDeployment.DeployAndSeedAsync(artifact, web3, inspectorAddress, seed, deploymentHash);
+    await ContractDeployment.DeployAndSeedAsync(artifact, web3, inspectorAddress, ContractDeployment.SepoliaChainId);
 }
 
 static async Task RunLocalGasScenarioAsync()
 {
-    var seed = DeploymentSeed.Local;
     var artifact = await ContractDeployment.ReadArtifactAsync();
-    var node = await ConnectToChainAsync(localRpcUrl, seed.ChainId);
+    var node = await ConnectToChainAsync(localRpcUrl, ContractDeployment.LocalChainId);
     string[] accounts = await ReadLocalAccountsAsync(node);
-    await GasScenario.RunAsync(artifact, seed,
+    await GasScenario.RunAsync(artifact, "localhost", ContractDeployment.LocalChainId,
         new Web3(new BasicAccount(accounts[0]), node.Client),
         new Web3(new BasicAccount(accounts[1]), node.Client),
         new Web3(new BasicAccount(accounts[2]), node.Client));
@@ -127,7 +121,8 @@ static async Task RunSepoliaGasScenarioAsync(string operatorKeystore, string ins
     var operatorWallet = await OpenSepoliaWalletAsync(node, operatorKeystore, "Operator");
     var inspectorWallet = await OpenSepoliaWalletAsync(node, inspectorKeystore, "Inspector");
     var passengerWallet = await OpenSepoliaWalletAsync(node, passengerKeystore, "Passenger");
-    await GasScenario.RunAsync(artifact, DeploymentSeed.Sepolia, operatorWallet, inspectorWallet, passengerWallet);
+    await GasScenario.RunAsync(artifact, "sepolia", ContractDeployment.SepoliaChainId,
+        operatorWallet, inspectorWallet, passengerWallet);
 }
 
 static async Task<string[]> ReadLocalAccountsAsync(Web3 node)
@@ -141,15 +136,14 @@ static async Task<string[]> ReadLocalAccountsAsync(Web3 node)
 static Task<Web3> ConnectToSepoliaAsync()
 {
     string rpcUrl = Environment.GetEnvironmentVariable("SEPOLIA_RPC_URL") ?? defaultSepoliaRpcUrl;
-    return ConnectToChainAsync(rpcUrl, DeploymentSeed.Sepolia.ChainId);
+    return ConnectToChainAsync(rpcUrl, ContractDeployment.SepoliaChainId);
 }
 
 static async Task<Web3> OpenSepoliaWalletAsync(Web3 node, string keystorePath, string role)
 {
     string keystoreJson = await File.ReadAllTextAsync(keystorePath);
-    var account = Account.LoadFromKeyStore(keystoreJson, ReadKeystorePassword(role), DeploymentSeed.Sepolia.ChainId);
+    var account = Account.LoadFromKeyStore(keystoreJson, ReadKeystorePassword(role), ContractDeployment.SepoliaChainId);
     var web3 = new Web3(account, node.Client);
-    // The latest-block strategy avoids fee history requests ahead of a lagging RPC replica.
     web3.TransactionManager.Fee1559SuggestionStrategy = web3.FeeSuggestion.GetSimpleFeeSuggestionStrategy();
     return web3;
 }

@@ -5,45 +5,58 @@ using Nethereum.Web3;
 
 namespace TransitTicketing.Cli;
 
-internal sealed class ConfirmedTransactions(int chainId)
+internal sealed class ConfirmedTransactions
 {
-    internal HexBigInteger? LastConfirmedBlock { get; set; }
+    private readonly int chainId;
+    private HexBigInteger? lastConfirmedBlock;
+
+    internal ConfirmedTransactions(int chainId)
+    {
+        this.chainId = chainId;
+    }
 
     internal async Task<TransactionReceipt> SendAsync(
         Web3 web3, string operation, TransactionInput transaction, CancellationToken cancellationToken)
     {
-        // A load-balanced RPC may estimate at a block before the previous transaction.
-        transaction.Gas = LastConfirmedBlock is null
-            ? await web3.TransactionManager.EstimateGasAsync(transaction)
-            : await EstimateGasAtBlockAsync(web3, transaction, LastConfirmedBlock, cancellationToken);
-        if (chainId == DeploymentSeed.Sepolia.ChainId)
+        if (lastConfirmedBlock is null)
+            transaction.Gas = await web3.TransactionManager.EstimateGasAsync(transaction);
+        else
+            transaction.Gas = await EstimateGasAtBlockAsync(web3, transaction, lastConfirmedBlock, cancellationToken);
+
+        if (chainId == ContractDeployment.SepoliaChainId)
             transaction.MaxPriorityFeePerGas = await web3.Client.SendRequestAsync<HexBigInteger>("eth_maxPriorityFeePerGas");
 
         cancellationToken.ThrowIfCancellationRequested();
         string hash = await web3.TransactionManager.SendTransactionAsync(transaction);
-        Console.WriteLine($"{operation}: {hash}");
+        Console.Error.WriteLine($"{operation}: {hash}");
         var receipt = await web3.TransactionManager.TransactionReceiptService.PollForReceiptAsync(hash, cancellationToken);
-        if (receipt.Status?.Value != 1)
+        if (receipt.Status is null || receipt.Status.Value != 1)
             throw new InvalidOperationException($"{operation} reverted in transaction {hash}.");
 
-        LastConfirmedBlock = receipt.BlockNumber;
+        lastConfirmedBlock = receipt.BlockNumber;
         return receipt;
     }
 
     private static async Task<HexBigInteger> EstimateGasAtBlockAsync(
         Web3 web3, TransactionInput transaction, HexBigInteger block, CancellationToken cancellationToken)
     {
-        for (int attempt = 0; ; attempt++)
+        const int maxRetries = 5;
+        int retries = 0;
+        while (true)
         {
             try
             {
                 return await web3.Client.SendRequestAsync<HexBigInteger>("eth_estimateGas", null, transaction, block.HexValue);
             }
-            catch (RpcResponseException error) when (attempt < 5 &&
-                (error.Message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
-                 error.Message.Contains("unknown block", StringComparison.OrdinalIgnoreCase) ||
-                 error.Message.Contains("beyond head block", StringComparison.OrdinalIgnoreCase)))
+            catch (RpcResponseException error)
             {
+                bool blockUnavailable = error.Message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+                    error.Message.Contains("unknown block", StringComparison.OrdinalIgnoreCase) ||
+                    error.Message.Contains("beyond head block", StringComparison.OrdinalIgnoreCase);
+                if (!blockUnavailable || retries == maxRetries)
+                    throw;
+
+                retries++;
                 await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
             }
         }
