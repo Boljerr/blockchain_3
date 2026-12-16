@@ -41,8 +41,8 @@ class ContractErrorsTest {
 
     /** Fails when the contract gains or renames an error the app does not know. */
     @Test fun `app knows every error in the compiled ABI`() {
-        val artifact = File("../../artifacts/contracts/TransitTicketing.sol/TransitTicketing.json")
-        assumeTrue("run npx hardhat compile first", artifact.exists())
+        val artifact = File("../../out/TransitTicketing.sol/TransitTicketing.json")
+        assumeTrue("run forge build first", artifact.exists())
         val abi = JSONObject(artifact.readText()).getJSONArray("abi")
         val missing = (0 until abi.length()).map { abi.getJSONObject(it) }
             .filter { it.getString("type") == "error" }
