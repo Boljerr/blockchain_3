@@ -258,52 +258,7 @@ Faile `android/local.properties` nustatykite `REOWN_PROJECT_ID`. MetaMask pasiri
 
 ## Android programėlė
 
-Kotlin ir Jetpack Compose programėlė, skirta Android 8.0 ir naujesnei versijai. Sutarties būseną ji skaito tiesiai iš RPC mazgo per web3j, o transakcijas pasirašo MetaMask mobile per Reown AppKit (WalletConnect). Privačių raktų programėlė neturi.
-
-### Architektūra
-
-```mermaid
-flowchart TB
-    subgraph PC["Kompiuteris: diegimas"]
-        Forge["forge build"]
-        CLI[".NET CLI<br/>deploy-local arba deploy-sepolia"]
-        Json["deployment.json<br/>tinklas, chainId, sutarties adresas, diegimo blokas"]
-        Forge -->|"ABI ir baitinis kodas"| CLI
-        CLI -->|"sukuria failą"| Json
-    end
-
-    subgraph App["Telefonas: Android programėlė"]
-        UI["Compose ekranai<br/>keleivio, kontrolieriaus, operatoriaus"]
-        VM["ViewModel klasės<br/>ekrano būsena"]
-        Runner["TxRunner<br/>vienos transakcijos eiga"]
-        Wallet["WalletSession<br/>prisijungusi paskyra"]
-        Reader["ContractReader<br/>web3j ir Abi.kt"]
-        UI <-->|"paspaudimai ir būsena"| VM
-        Wallet -->|"adresas ir tinklas"| VM
-        VM -->|"skaityti duomenis"| Reader
-        VM -->|"vykdyti veiksmą"| Runner
-        Runner -->|"① simuliuoti, ⑤ laukti kvito"| Reader
-        Runner -->|"② prašyti parašo"| Wallet
-    end
-
-    subgraph Phone["Telefonas: piniginė"]
-        MM["MetaMask mobile<br/>saugo raktus ir pasirašo"]
-    end
-
-    subgraph Chain["Tinklas: Anvil 31337 arba Sepolia 11155111"]
-        Node["RPC mazgas"]
-        Contract[("TransitTicketing<br/>bilietai, baudos, ETH")]
-        Node <--> Contract
-    end
-
-    CLI -->|"įdiegia sutartį, bilietų tipus, kontrolierių ir baudos dydį"| Node
-    Json -->|"nukopijuojamas į assets prieš kompiliavimą"| Reader
-    Reader -->|"eth_call, eth_getBalance, eth_getLogs, eth_getBlockByNumber, eth_getTransactionReceipt"| Node
-    Wallet <-->|"③ eth_sendTransaction ir gautas hash<br/>per Reown AppKit (WalletConnect)"| MM
-    MM -->|"④ pasirašyta transakcija"| Node
-```
-
-Skaitymai eina tiesiai į mazgą ir yra nemokami. Rašymai pereina žingsnius ①–⑤, o pasirašyti gali tik MetaMask. Po diegimo .NET CLI programėlės darbe nedalyvauja.
+Kotlin ir Jetpack Compose programėlė, skirta Android 8.0 ir naujesnei versijai. Sutarties būseną ji skaito tiesiai iš RPC mazgo per web3j, o transakcijas pasirašo MetaMask mobile per Reown AppKit (WalletConnect).
 
 ### Ekranai ir sutarties funkcijos
 
@@ -407,7 +362,7 @@ forge coverage --report summary
 
 ## DI naudojimas
 
-Android programėlės kodas ir testai bei šio README skyriai „Modelis“ ir „Android programėlė“ parengti naudojant Claude Code su modeliu Claude Opus 5.5 (Anthropic). `v0.3` pasiūlymai ir jų patikra pateikti skyriuje [v0.3 patobulinimai](#v03-patobulinimai).
+`v0.3` pasiūlymai ir jų patikra pateikti skyriuje [v0.3 patobulinimai](#v03-patobulinimai).
 
 ## Šaltiniai
 
