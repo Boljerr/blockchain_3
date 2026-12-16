@@ -148,7 +148,7 @@ private fun CheckForm(
         isError = invalid,
         supportingText = {
             when {
-                invalid -> Text("Not an Ethereum address")
+                invalid -> Text("Not a valid Ethereum address. Check for typos.")
                 own -> Text("This is your own account")
             }
         },

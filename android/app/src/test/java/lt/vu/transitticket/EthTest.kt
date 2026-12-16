@@ -1,11 +1,14 @@
 package lt.vu.transitticket
 
 import lt.vu.transitticket.util.formatDuration
+import lt.vu.transitticket.util.isAddress
 import lt.vu.transitticket.util.parseEthToWei
 import lt.vu.transitticket.util.shortAddress
 import lt.vu.transitticket.util.toEth
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigInteger
 
@@ -24,6 +27,12 @@ class EthTest {
         assertEquals("0", BigInteger.ZERO.toEth())
         assertEquals("0.001", BigInteger.TEN.pow(15).toEth())
         assertEquals("10000", BigInteger.TEN.pow(22).toEth())
+    }
+
+    @Test fun `accepts only addresses with a correct checksum or none`() {
+        val ok = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        listOf(ok, " $ok ", ok.lowercase(), "0x" + ok.drop(2).uppercase()).forEach { assertTrue(it, isAddress(it)) }
+        listOf("", "0x", ok.dropLast(1), ok.replace("CdD", "cdD")).forEach { assertFalse(it, isAddress(it)) }
     }
 
     @Test fun `formats durations`() {

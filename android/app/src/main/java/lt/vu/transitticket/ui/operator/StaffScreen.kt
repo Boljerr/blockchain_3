@@ -102,7 +102,7 @@ fun StaffScreen(account: String) {
                     OutlinedTextField(
                         newInspector, { newInspector = it }, label = { Text("New inspector address") }, singleLine = true,
                         isError = invalid,
-                        supportingText = { if (invalid) Text("Not an Ethereum address") },
+                        supportingText = { if (invalid) Text("Not a valid Ethereum address. Check for typos.") },
                         trailingIcon = { ScanButton("Scan the inspector's QR code") { newInspector = it } },
                         modifier = Modifier.fillMaxWidth(),
                     )
