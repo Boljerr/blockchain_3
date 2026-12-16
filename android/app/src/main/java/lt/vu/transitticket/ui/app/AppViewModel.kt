@@ -2,9 +2,13 @@ package lt.vu.transitticket.ui.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -25,9 +29,10 @@ class AppViewModel(private val c: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(AppUiState())
     val state = _state.asStateFlow()
     val tx = c.txRunner.state
+    private val rereads = MutableStateFlow(0)
 
     init {
-        viewModelScope.launch { c.wallet.account.collect { onAccount(it) } }
+        viewModelScope.launch { combine(c.wallet.account, rereads) { a, _ -> a }.collectLatest { onAccount(it) } }
         viewModelScope.launch { c.wallet.relayAvailable.collect { ok -> _state.update { it.copy(relayOk = ok) } } }
         viewModelScope.launch {
             while (isActive) {
@@ -38,13 +43,17 @@ class AppViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** Role is re-read on every account change, so switching accounts in MetaMask changes the tabs. */
+    /** Runs on account changes and on resume. While the node is unreachable, the same account keeps its role. */
     private suspend fun onAccount(a: WalletSession.Account?) {
-        val role = a?.let { runCatching { c.reader.role(it.address) }.getOrDefault(Role.PASSENGER) } ?: Role.PASSENGER
-        _state.update { it.copy(account = a, role = role, wrongNetwork = a != null && a.chainId != c.wallet.expectedChainId) }
+        val lastRole = _state.value.takeIf { it.account?.address == a?.address }?.role ?: Role.PASSENGER
+        val wrongNetwork = a != null && a.chainId != c.wallet.expectedChainId
+        val role = if (a == null) Role.PASSENGER else runCatching { c.reader.role(a.address) }.getOrDefault(lastRole)
+        currentCoroutineContext().ensureActive()   // runCatching also swallows cancellation; don't publish an outdated account
+        _state.update { it.copy(account = a, role = role, wrongNetwork = wrongNetwork) }
     }
 
-    fun onResume() = c.wallet.refresh()
+    private fun reread() = rereads.update { it + 1 }
+    fun onResume() { c.wallet.refresh(); reread() }
     fun disconnect() = c.wallet.disconnect()
     fun dismissTx() = c.txRunner.dismiss()
     fun openMetaMask() = c.wallet.openMetaMask()
