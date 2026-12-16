@@ -13,7 +13,6 @@ fun localProp(name: String): String = localProps.getProperty(name, "")
 
 android {
     namespace = "lt.vu.transitticket"
-    // Current AndroidX (core 1.19, Compose 1.13) requires compileSdk 37.1
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
@@ -64,7 +63,6 @@ android {
         resValues = true
     }
 
-    // web3j pulls in libraries with clashing license files
     packaging {
         resources {
             excludes += setOf(
@@ -92,5 +90,5 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.zxing.embedded)
     testImplementation(libs.junit)
-    testImplementation(libs.org.json)   // Android's org.json is a stub in plain unit tests
+    testImplementation(libs.org.json)
 }

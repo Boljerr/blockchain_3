@@ -24,7 +24,6 @@ import lt.vu.transitticket.util.shortAddress
 import lt.vu.transitticket.wallet.TxState
 import lt.vu.transitticket.wallet.isBusy
 
-/** The one bar for the shared transaction state, above the bottom navigation. */
 @Composable
 fun TxStatusBar(tx: TxState, onOpenMetaMask: () -> Unit, onDismiss: () -> Unit) {
     val (text, detail) = when (tx) {

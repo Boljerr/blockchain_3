@@ -88,7 +88,6 @@ fun FundsScreen(account: String) {
             }
             fullSpan {
                 CardColumn {
-                    // Prefilled with everything earned; reset whenever earnings change
                     var amount by rememberSaveable(f.earnedWei) { mutableStateOf(f.earnedWei.toEth()) }
                     val wei = parseEthToWei(amount)
                     val error = when {

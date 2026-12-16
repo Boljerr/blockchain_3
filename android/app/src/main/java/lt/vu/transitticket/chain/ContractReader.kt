@@ -30,19 +30,16 @@ import java.math.BigInteger
 class ContractReader(private val web3: Web3j, private val deployment: Deployment) {
     val contract: String = deployment.address
 
-    /** The contract would reject the call; [userMessage] is ready to show. */
     class Reverted(val userMessage: String) : Exception(userMessage)
 
     private suspend fun call(fn: Function, from: String = ZERO): List<Type<*>> = withContext(Dispatchers.IO) {
         val tx = Transaction.createEthCallTransaction(from, contract, FunctionEncoder.encode(fn))
         val response = web3.ethCall(tx, LATEST).send()
         if (response.hasError()) throw Reverted(ContractErrors.decode(response.error.data ?: response.error.message))
-        // An address with no code answers every call with "0x"; without this the first field access fails with "Index: 0".
         if (response.value.removePrefix("0x").isEmpty()) throw Reverted("No contract at $contract on this node. Run the deploy script, then pull to refresh.")
         FunctionReturnDecoder.decode(response.value, fn.outputParameters)
     }
 
-    /** Runs a write as eth_call from the user's address. Throws Reverted with the decoded reason. */
     suspend fun simulate(from: String, data: String, valueWei: BigInteger) = withContext(Dispatchers.IO) {
         val tx = Transaction(from, null, null, null, contract, valueWei, data)
         val response = web3.ethCall(tx, LATEST).send()
@@ -57,7 +54,6 @@ class ContractReader(private val web3: Web3j, private val deployment: Deployment
     @Suppress("UNCHECKED_CAST")
     private fun List<Type<*>>.ids() = (this[0] as DynamicArray<Uint256>).value.map { it.value }
 
-    // ---- roles and settings ----
     suspend fun operator(): String = call(Abi.operator()).addr(0)
     suspend fun isInspector(a: String): Boolean = call(Abi.isInspector(a)).bool(0)
     suspend fun role(a: String): Role = when {
@@ -74,7 +70,6 @@ class ContractReader(private val web3: Web3j, private val deployment: Deployment
         refundWindowSeconds = (call(Abi.refundWindow())[0] as Uint32).value.toLong(),
     )
 
-    // ---- ticket types ----
     suspend fun ticketTypes(): List<TicketType> {
         val count = call(Abi.ticketTypeCount()).uint(0).toInt()
         return (0 until count).map { i ->
@@ -84,7 +79,6 @@ class ContractReader(private val web3: Web3j, private val deployment: Deployment
         }
     }
 
-    // ---- tickets ----
     suspend fun ticket(id: BigInteger): Ticket {
         val r = call(Abi.getTicket(id))
         val display = DisplayStatus.entries[call(Abi.displayStatus(id)).u8(0)]
@@ -98,7 +92,6 @@ class ContractReader(private val web3: Web3j, private val deployment: Deployment
     suspend fun hasValidTicket(a: String): Boolean = call(Abi.hasValidTicket(a)).bool(0)
     suspend fun validUntil(a: String): Long = call(Abi.validUntil(a)).u64(0)
 
-    // ---- fines ----
     suspend fun fine(id: BigInteger): Fine {
         val r = call(Abi.getFine(id))
         return Fine(id, r.addr(0), r.addr(1), r.uint(2), r.u64(3), FineStatus.entries[r.u8(4)])
@@ -109,7 +102,6 @@ class ContractReader(private val web3: Web3j, private val deployment: Deployment
         return (0 until count).map { fine(BigInteger.valueOf(it)) }.sortedByDescending { it.id }
     }
 
-    // ---- inspectors, rebuilt from events ----
     private val inspectorAdded = Event("InspectorAdded", listOf(object : TypeReference<Address>(true) {}))
     private val inspectorRemoved = Event("InspectorRemoved", listOf(object : TypeReference<Address>(true) {}))
 
@@ -126,8 +118,6 @@ class ContractReader(private val web3: Web3j, private val deployment: Deployment
         current.toList()
     }
 
-    // ---- chain state ----
-    /** Latest block time in seconds. Use this, not the phone clock, for countdowns. */
     suspend fun chainNow(): Long = withContext(Dispatchers.IO) {
         web3.ethGetBlockByNumber(LATEST, false).send().block.timestamp.toLong()
     }

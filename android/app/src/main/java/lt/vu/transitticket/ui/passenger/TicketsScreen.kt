@@ -50,8 +50,8 @@ data class TicketsData(
     val tickets: List<Ticket>,
     val types: Map<BigInteger, TicketType>,
     val refundWindow: Long,
-    val chainNow: Long,                                     // chain time at load
-    val loadedAt: Long = SystemClock.elapsedRealtime(),     // phone time at load
+    val chainNow: Long,
+    val loadedAt: Long = SystemClock.elapsedRealtime(),
 )
 
 class TicketsViewModel(c: AppContainer) : ChainViewModel<TicketsData>(c) {
@@ -71,7 +71,7 @@ fun TicketsScreen(account: String) {
     val vm = appViewModel { TicketsViewModel(it) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
-    LaunchedEffect(account) { vm.load(account) }          // reloads when MetaMask switches account
+    LaunchedEffect(account) { vm.load(account) }
     var confirmRefund by remember { mutableStateOf<Ticket?>(null) }
 
     Refreshable(
@@ -79,14 +79,12 @@ fun TicketsScreen(account: String) {
         isEmpty = { it.tickets.isEmpty() },
         empty = { EmptyState(Icons.Outlined.ConfirmationNumber, "No tickets yet", "Buy one on the Buy tab.") },
     ) { d ->
-        // Chain clock that keeps ticking between loads
         val now by produceState(d.chainNow, d) {
             while (true) {
                 value = d.chainNow + (SystemClock.elapsedRealtime() - d.loadedAt) / 1000
                 delay(1_000)
             }
         }
-        // A deadline passed since the load: reload once instead of counting below zero
         val crossed = d.tickets.filter {
             (it.status == DisplayStatus.PURCHASED && it.purchasedAt + d.refundWindow in (d.chainNow + 1)..now) ||
                 (it.status == DisplayStatus.ACTIVE && it.expiresAt <= now)

@@ -68,7 +68,6 @@ class StaffViewModel(c: AppContainer) : ChainViewModel<StaffData>(c) {
     fun cancelFine(f: Fine) = act("Cancel fine #${f.id}", Abi.cancelFine(f.id))
 }
 
-/** One pending confirmation at a time; null when no dialog is open. */
 private data class Pending(val title: String, val text: String, val confirmLabel: String, val action: () -> Unit)
 
 @Composable

@@ -58,7 +58,6 @@ fun Role.areas(): List<Area> = when (this) {
     Role.PASSENGER -> listOf(Area.PASSENGER)
 }
 
-/** Bottom bar on phones, side rail on tablets; hidden when the account has only the Passenger area. */
 @Composable
 fun AppScaffold(onConnect: () -> Unit, onSwitchNetwork: () -> Unit) {
     val vm = appViewModel { AppViewModel(it) }
@@ -68,7 +67,7 @@ fun AppScaffold(onConnect: () -> Unit, onSwitchNetwork: () -> Unit) {
 
     val areas = ui.role.areas()
     var current by rememberSaveable { mutableStateOf(Area.PASSENGER) }
-    if (current !in areas) current = Area.PASSENGER   // role lost after an account switch
+    if (current !in areas) current = Area.PASSENGER
 
     NavigationSuiteScaffold(
         layoutType = if (areas.size > 1) NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfoV2())

@@ -16,7 +16,6 @@ class TransitApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Without it AppKit init fails quietly and the app crashes later on Connect with an unrelated Koin error.
         check(BuildConfig.REOWN_PROJECT_ID.isNotBlank()) { "REOWN_PROJECT_ID is empty: set it in android/local.properties and rebuild" }
         CoreClient.initialize(
             application = this,
@@ -25,7 +24,7 @@ class TransitApp : Application() {
                 name = "Transit Ticket",
                 description = "Public transport tickets on Ethereum",
                 url = "https://github.com/Boljerr/blockchain_3",
-                icons = listOf("https://github.com/OWNER.png"),       // TODO: any public image
+                icons = listOf("https://github.com/OWNER.png"),
                 redirect = BuildConfig.DEEP_LINK,
             ),
         ) { Log.e(TAG, "CoreClient init failed", it.throwable) }

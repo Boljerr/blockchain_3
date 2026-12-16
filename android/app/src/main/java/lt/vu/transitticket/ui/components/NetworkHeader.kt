@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import lt.vu.transitticket.BuildConfig
 import lt.vu.transitticket.ui.app.AppUiState
 
-/** Account, balance and role above the network; below them at most one banner, most urgent first. */
 @Composable
 fun NetworkHeader(ui: AppUiState, onSwitchNetwork: () -> Unit, onDisconnect: () -> Unit) = Column {
     Row(
@@ -75,7 +74,6 @@ fun NetworkHeader(ui: AppUiState, onSwitchNetwork: () -> Unit, onDisconnect: () 
     }
     val banner = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     when {
-        // AppKit reports the relay as down while idle with no session, so only warn once a wallet is connected.
         ui.account != null && !ui.relayOk -> ErrorBanner("No connection to the WalletConnect relay. Check the internet connection.", modifier = banner)
         ui.wrongNetwork -> ErrorBanner("MetaMask is on another network.", "Switch network", onSwitchNetwork, banner)
     }

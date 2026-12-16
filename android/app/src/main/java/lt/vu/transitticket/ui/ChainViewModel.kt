@@ -18,10 +18,8 @@ import org.web3j.abi.datatypes.Function
 import java.io.IOException
 import java.math.BigInteger
 
-/** Every screen's state: [data] stays null until the first successful load. */
 data class Ui<T>(val loading: Boolean = true, val error: String? = null, val data: T? = null)
 
-/** Base of every screen ViewModel: reads with ContractReader, writes with TxRunner, reloads after each transaction. */
 abstract class ChainViewModel<T>(protected val c: AppContainer) : ViewModel() {
     private val _ui = MutableStateFlow(Ui<T>())
     val ui = _ui.asStateFlow()
@@ -33,9 +31,9 @@ abstract class ChainViewModel<T>(protected val c: AppContainer) : ViewModel() {
     protected abstract suspend fun fetch(account: String): T
 
     fun load(account: String) {
-        if (account != this.account) _ui.value = Ui()          // never show the previous account's data
+        if (account != this.account) _ui.value = Ui()
         this.account = account
-        loadJob?.cancel()                                     // a slow older load must not overwrite a newer one
+        loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _ui.update { it.copy(loading = true, error = null) }
             try {
@@ -50,7 +48,6 @@ abstract class ChainViewModel<T>(protected val c: AppContainer) : ViewModel() {
 
     fun reload() = load(account)
 
-    /** Sends one transaction, then reloads whether it worked or not. */
     protected fun act(label: String, fn: Function, valueWei: BigInteger = BigInteger.ZERO, onConfirmed: () -> Unit = {}) {
         viewModelScope.launch {
             if (c.txRunner.run(label, fn, valueWei)) onConfirmed()

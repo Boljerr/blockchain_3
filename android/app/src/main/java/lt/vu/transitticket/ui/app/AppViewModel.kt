@@ -32,18 +32,16 @@ class AppViewModel(private val c: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch { combine(c.wallet.account, rereads) { a, _ -> a }.collectLatest { onAccount(it) } }
-        // A reverted transaction costs gas too, so the balance is re-read after a failure as well.
         viewModelScope.launch { tx.collect { if (it is TxState.Confirmed || it is TxState.Failed) reread() } }
         viewModelScope.launch { c.wallet.relayAvailable.collect { ok -> _state.update { it.copy(relayOk = ok) } } }
     }
 
-    /** Runs on account changes, on resume and after transactions. While the node is unreachable, the same account keeps its role. */
     private suspend fun onAccount(a: WalletSession.Account?) {
         val lastRole = _state.value.takeIf { it.account?.address == a?.address }?.role ?: Role.PASSENGER
         val wrongNetwork = a != null && a.chainId != c.wallet.expectedChainId
         val role = if (a == null) Role.PASSENGER else runCatching { c.reader.role(a.address) }.getOrDefault(lastRole)
         val balance = if (a == null || wrongNetwork) null else runCatching { c.reader.balance(a.address) }.getOrNull()
-        currentCoroutineContext().ensureActive()   // runCatching also swallows cancellation; don't publish an outdated account
+        currentCoroutineContext().ensureActive()
         _state.update { it.copy(account = a, role = role, balanceWei = balance, wrongNetwork = wrongNetwork) }
     }
 

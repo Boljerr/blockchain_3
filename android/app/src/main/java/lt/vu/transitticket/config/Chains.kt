@@ -4,7 +4,6 @@ import com.reown.appkit.client.Modal
 import com.reown.appkit.utils.EthUtils
 import lt.vu.transitticket.BuildConfig
 
-/** The one chain this build talks to: Hardhat (31337) or Sepolia (11155111), from the flavor. */
 val appChain = Modal.Model.Chain(
     chainName = BuildConfig.CHAIN_NAME,
     chainNamespace = "eip155",

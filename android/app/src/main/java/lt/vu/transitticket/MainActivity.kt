@@ -14,7 +14,6 @@ import com.reown.appkit.ui.openAppKit
 import lt.vu.transitticket.ui.app.AppScaffold
 import lt.vu.transitticket.ui.theme.TransitTicketTheme
 
-/** AppKit's connect sheet needs a bottom-sheet navigator at the root; the app's own navigation lives in "app". */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

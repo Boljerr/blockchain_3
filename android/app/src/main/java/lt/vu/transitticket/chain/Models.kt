@@ -2,7 +2,6 @@ package lt.vu.transitticket.chain
 
 import java.math.BigInteger
 
-/** Order must match the Solidity enums exactly: the contract returns the index. */
 enum class DisplayStatus { NONE, PURCHASED, ACTIVE, EXPIRED, REFUNDED }
 enum class TicketStatus { NONE, PURCHASED, ACTIVE, REFUNDED }
 enum class FineStatus { NONE, ISSUED, PAID, CANCELLED }

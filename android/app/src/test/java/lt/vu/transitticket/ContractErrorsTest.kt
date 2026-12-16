@@ -39,7 +39,6 @@ class ContractErrorsTest {
         assertEquals("The contract rejected this action.", ContractErrors.decode(null))
     }
 
-    /** Fails when the contract gains or renames an error the app does not know. */
     @Test fun `app knows every error in the compiled ABI`() {
         val artifact = File("../../out/TransitTicketing.sol/TransitTicketing.json")
         assumeTrue("run forge build first", artifact.exists())

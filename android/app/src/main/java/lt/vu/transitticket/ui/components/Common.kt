@@ -78,7 +78,6 @@ import lt.vu.transitticket.util.shortAddress
 import lt.vu.transitticket.util.toEth
 import java.math.BigInteger
 
-/** "0.001 ETH"; tap switches to the exact wei value and back. */
 @Composable
 fun EthText(wei: BigInteger, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, decimals: Int = 18) {
     var exact by remember { mutableStateOf(false) }
@@ -89,7 +88,6 @@ fun EthText(wei: BigInteger, modifier: Modifier = Modifier, style: TextStyle = L
     )
 }
 
-/** "0x3C44…93BC"; tap copies the full address. */
 @Composable
 fun AddressText(address: String, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current) {
     val clipboard = LocalClipboard.current
@@ -110,7 +108,6 @@ fun AddressText(address: String, modifier: Modifier = Modifier, style: TextStyle
 
 private enum class ChipLook { OUTLINE, MUTED, FILLED, ERROR }
 
-/** Text plus icon, never colour alone. */
 @Composable
 private fun LabelChip(label: String, icon: ImageVector, look: ChipLook) {
     val colors = MaterialTheme.colorScheme
@@ -166,7 +163,6 @@ fun EmptyState(icon: ImageVector, title: String, text: String) = Column(
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
 }
 
-/** An error or warning line with an optional action. Used for load errors and the header banners. */
 @Composable
 fun ErrorBanner(message: String, actionLabel: String? = null, onAction: () -> Unit = {}, modifier: Modifier = Modifier) = Surface(
     color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -182,7 +178,6 @@ fun ErrorBanner(message: String, actionLabel: String? = null, onAction: () -> Un
 @Composable
 fun LoadingBox() = Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 
-/** Used before every action that sends ETH or cannot be undone. */
 @Composable
 fun ConfirmDialog(title: String, text: String, confirmLabel: String, onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
@@ -192,14 +187,12 @@ fun ConfirmDialog(title: String, text: String, confirmLabel: String, onConfirm: 
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
 )
 
-/** Supporting text that says why the buttons above it are disabled. */
 @Composable
 fun DisabledReason(busy: Boolean, reason: String? = null) {
     val text = reason ?: if (busy) "Wait for the current transaction to finish." else return
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** QR scanner button for address fields; strips an "ethereum:" URI down to the address. */
 @Composable
 fun ScanButton(prompt: String, onScanned: (String) -> Unit) {
     val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
@@ -213,7 +206,6 @@ fun ScanButton(prompt: String, onScanned: (String) -> Unit) {
     }) { Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Scan QR code") }
 }
 
-/** Cards in 1 column on phones, 2–3 on tablets. */
 @Composable
 fun CardGrid(content: LazyGridScope.() -> Unit) = LazyVerticalGrid(
     columns = GridCells.Adaptive(minSize = 320.dp),
@@ -230,7 +222,6 @@ fun LazyGridScope.fullSpan(content: @Composable LazyGridItemScope.() -> Unit) =
 @Composable
 fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
 
-/** Loading, error, empty and content states with pull to refresh. [content] must scroll (CardGrid does). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun <T> Refreshable(
@@ -271,7 +262,6 @@ fun LabeledAddress(label: String, address: String) = Row(verticalAlignment = Ali
     AddressText(address, style = MaterialTheme.typography.bodyMedium)
 }
 
-/** Shown instead of the tabs while there is nothing to act on. */
 @Composable
 fun CenteredPrompt(icon: ImageVector, text: String, buttonLabel: String, onClick: () -> Unit) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),

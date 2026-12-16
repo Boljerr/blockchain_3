@@ -78,10 +78,8 @@ class InspectViewModel(c: AppContainer) : ChainViewModel<InspectData>(c) {
         fineAmountWei = c.reader.funds().fineAmountWei,
     )
 
-    /** Editing the address clears the result, so "Issue fine" can only target the checked address. */
     fun onAddressChanged(text: String) { _form.value = InspectForm(address = text.trim()) }
 
-    /** Free reads, no wallet involved. */
     fun check() {
         val address = _form.value.address
         if (!isAddress(address)) return

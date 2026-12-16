@@ -19,10 +19,9 @@ import org.json.JSONObject
 import java.math.BigInteger
 import kotlin.time.Duration.Companion.minutes
 
-/** The only AppKit delegate: exposes the connected account and turns wallet answers into a suspend call. */
 class WalletSession(private val appContext: Context) : AppKit.ModalDelegate {
 
-    data class Account(val address: String, val chainId: String)   // chainId like "eip155:31337"
+    data class Account(val address: String, val chainId: String)
 
     class WalletRejected : Exception("Cancelled in MetaMask. Nothing was sent.")
     class WalletFailed(message: String) : Exception(message)
@@ -36,12 +35,10 @@ class WalletSession(private val appContext: Context) : AppKit.ModalDelegate {
 
     @Volatile private var pending: CompletableDeferred<String>? = null
 
-    /** Set to false if the spike showed that AppKit already opens MetaMask by itself. */
     var openWalletAfterRequest = true
 
     init { refresh() }
 
-    /** Re-read the session. Called on every resume and on every session callback. */
     fun refresh() {
         val a = runCatching { AppKit.getAccount() }.getOrNull()
         _account.value = a?.let { accountOrNull(it.address, it.chain.id) }
@@ -49,7 +46,6 @@ class WalletSession(private val appContext: Context) : AppKit.ModalDelegate {
 
     fun disconnect() = AppKit.disconnect(onSuccess = { _account.value = null }, onError = { Log.e(TAG, "disconnect", it) })
 
-    /** Sends eth_sendTransaction to MetaMask and returns the transaction hash. */
     suspend fun sendTransaction(from: String, to: String, data: String, valueWei: BigInteger): String {
         check(pending == null) { "Another wallet request is still open" }
         val deferred = CompletableDeferred<String>().also { pending = it }
@@ -68,13 +64,11 @@ class WalletSession(private val appContext: Context) : AppKit.ModalDelegate {
             ?.let(appContext::startActivity)
     }
 
-    // ---- AppKit callbacks: arrive on a background thread ----
     override fun onSessionRequestResponse(response: Modal.Model.SessionRequestResponse) {
         val deferred = pending ?: return
         when (val r = response.result) {
             is Modal.Model.JsonRpcResponse.JsonRpcResult -> deferred.complete(r.result.toString())
             is Modal.Model.JsonRpcResponse.JsonRpcError -> deferred.completeExceptionally(
-                // Use the code you recorded in the spike; 4001 and 5000 are the usual "user rejected" codes
                 if (r.code in setOf(4001, 5000) || r.message.contains("reject", ignoreCase = true)) WalletRejected()
                 else WalletFailed("MetaMask error ${r.code}: ${r.message}")
             )
@@ -96,6 +90,5 @@ class WalletSession(private val appContext: Context) : AppKit.ModalDelegate {
     override fun onError(error: Modal.Model.Error) { Log.e(TAG, "AppKit", error.throwable) }
 }
 
-/** AppKit returns "" when the session has no account on the selected chain; that is not a usable connection. */
 internal fun accountOrNull(address: String, chainId: String): WalletSession.Account? =
     if (isAddress(address)) WalletSession.Account(address, chainId) else null

@@ -21,7 +21,6 @@ object Abi {
         Function(name, inputs, outputs.toList())
     private fun write(name: String, vararg inputs: Type<*>) = Function(name, inputs.toList(), emptyList())
 
-    // ---- views ----
     fun operator() = view("operator", emptyList(), out<Address>())
     fun isInspector(a: String) = view("isInspector", listOf(Address(a)), out<Bool>())
     fun refundWindow() = view("refundWindow", emptyList(), out<Uint32>())
@@ -50,7 +49,6 @@ object Abi {
     )
     fun finesOf(a: String) = view("finesOf", listOf(Address(a)), uint256Array)
 
-    // ---- writes ----
     fun addTicketType(name: String, priceWei: BigInteger, validitySeconds: Long) =
         write("addTicketType", Utf8String(name), Uint256(priceWei), Uint32(BigInteger.valueOf(validitySeconds)))
     fun setTicketTypeActive(id: BigInteger, active: Boolean) = write("setTicketTypeActive", Uint256(id), Bool(active))

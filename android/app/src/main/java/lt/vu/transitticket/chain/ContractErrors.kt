@@ -11,7 +11,6 @@ import org.web3j.abi.datatypes.generated.Uint8
 import org.web3j.crypto.Hash
 import java.math.BigInteger
 
-/** Custom error selector (first 4 bytes of keccak256 of the signature) → the spec's user message. */
 object ContractErrors {
     private class Spec(
         val signature: String,
@@ -45,9 +44,7 @@ object ContractErrors {
         },
         Spec("InvalidInput()") { "Check the values you entered." },
         Spec("TransferFailed()") { "The ETH transfer failed. Nothing was changed." },
-        // OpenZeppelin's name differs by version: check the compiled ABI (the unit test does)
         Spec("ReentrancyGuardReentrantCall()") { "Blocked a repeated call." },
-        // Solidity's built-ins, in case a require("...") or a panic slips in
         Spec("Error(string)", listOf(out<Utf8String>())) { (it[0] as Utf8String).value },
         Spec("Panic(uint256)", listOf(out<Uint256>())) { "The contract hit an internal error (panic ${it.uint(0)})." },
     )
@@ -56,13 +53,11 @@ object ContractErrors {
     private val bySelector = specs.associateBy { selector(it.signature) }
     val knownSignatures: List<String> get() = specs.map { it.signature }
 
-    /** [raw] = the error's data field, or the call result, or the error message if nothing else. */
     fun decode(raw: String?): String {
         val hex = raw?.let { Regex("0x[0-9a-fA-F]{8,}").find(it)?.value }
             ?: return "The contract rejected this action."
         val spec = bySelector[hex.substring(0, 10).lowercase()]
             ?: return "The contract rejected this action (error ${hex.take(10)})."
-        // Truncated or malformed parameters must not crash the app: fall back to the bare error name
         return runCatching {
             val args: List<Type<*>> = if (spec.params.isEmpty()) emptyList()
             else FunctionReturnDecoder.decode("0x" + hex.substring(10), Utils.convert(spec.params))

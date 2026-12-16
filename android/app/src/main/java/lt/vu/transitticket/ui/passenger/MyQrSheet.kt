@@ -30,11 +30,10 @@ import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import kotlinx.coroutines.launch
 
-/** QR code of the passenger's address for the inspector to scan. Keeps the screen awake while open. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MyQrSheet(address: String, onDismiss: () -> Unit) {
-    val view = LocalView.current      // the activity's view: the sheet itself is another window
+    val view = LocalView.current
     DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }

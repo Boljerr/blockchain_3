@@ -21,7 +21,6 @@ class AppContainer(context: Context) {
     val txRunner = TxRunner(reader, wallet)
 }
 
-/** ViewModel with access to the container: val vm = appViewModel { TicketsViewModel(it) } */
 @Composable
 inline fun <reified VM : ViewModel> appViewModel(crossinline create: (AppContainer) -> VM): VM {
     val container = (LocalContext.current.applicationContext as TransitApp).container

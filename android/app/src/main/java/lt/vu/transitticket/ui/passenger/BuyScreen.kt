@@ -31,7 +31,6 @@ import lt.vu.transitticket.util.toEth
 class BuyViewModel(c: AppContainer) : ChainViewModel<List<TicketType>>(c) {
     override suspend fun fetch(account: String) = c.reader.ticketTypes().filter { it.active }
 
-    // The price always comes from the contract, never from a text field
     fun buy(t: TicketType, onBought: () -> Unit) = act("Buy ${t.name}", Abi.buyTicket(t.id), t.priceWei, onBought)
 }
 

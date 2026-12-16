@@ -7,7 +7,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// One primary colour; dynamic colour stays off so screenshots match on every phone.
 private val Light = lightColorScheme(
     primary = Color(0xFF1F5FA8), onPrimary = Color.White,
     primaryContainer = Color(0xFFD5E3FF), onPrimaryContainer = Color(0xFF001B3C),
@@ -25,7 +24,6 @@ private val Dark = darkColorScheme(
 fun TransitTicketTheme(content: @Composable () -> Unit) =
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
 
-/** Material has no "success" role; the Inspect result card needs one. Container to content colour. */
 @Composable
 fun successColors(): Pair<Color, Color> =
     if (isSystemInDarkTheme()) Color(0xFF1B5E20) to Color(0xFFC8E6C9) else Color(0xFFC8E6C9) to Color(0xFF0D3B12)

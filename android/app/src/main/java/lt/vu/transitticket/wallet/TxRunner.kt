@@ -23,12 +23,10 @@ sealed interface TxState {
 
 val TxState.isBusy get() = this is TxState.Checking || this is TxState.AwaitingWallet || this is TxState.Pending
 
-/** One transaction at a time for the whole app: simulate → wallet → pending → receipt. */
 class TxRunner(private val reader: ContractReader, private val wallet: WalletSession) {
     private val _state = MutableStateFlow<TxState>(TxState.Idle)
     val state = _state.asStateFlow()
 
-    /** Returns true when confirmed. The caller reloads its data afterwards either way. */
     suspend fun run(label: String, fn: Function, valueWei: BigInteger = BigInteger.ZERO): Boolean {
         if (_state.value.isBusy) return false
         val account = wallet.account.value ?: return fail(label, "Connect MetaMask first.")
