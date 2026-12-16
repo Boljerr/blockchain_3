@@ -53,7 +53,7 @@ class FundsViewModel(c: AppContainer) : ChainViewModel<FundsData>(c) {
         val funds = c.reader.funds()
         val now = c.reader.chainNow()
         val ready = c.reader.allTickets().filter {
-            it.status == DisplayStatus.PURCHASED && !it.settled && now > it.purchasedAt + funds.refundWindowSeconds
+            it.status == DisplayStatus.PURCHASED && !it.settled && now >= it.purchasedAt + funds.refundWindowSeconds
         }
         return FundsData(funds, ready)
     }
