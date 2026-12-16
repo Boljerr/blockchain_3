@@ -6,11 +6,13 @@ import org.web3j.utils.Convert
 import org.web3j.utils.Numeric
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.RoundingMode
 import java.text.DateFormat
 import java.util.Date
 
-fun BigInteger.toEth(): String =
-    Convert.fromWei(BigDecimal(this), Convert.Unit.ETHER).stripTrailingZeros().toPlainString()
+/** Exact by default; fewer [decimals] round down, so a balance never looks bigger than it is. */
+fun BigInteger.toEth(decimals: Int = 18): String =
+    Convert.fromWei(BigDecimal(this), Convert.Unit.ETHER).setScale(decimals, RoundingMode.DOWN).stripTrailingZeros().toPlainString()
 
 /** "0.001" or "0,001" → wei. Null for empty, negative, zero or more than 18 decimals. */
 fun parseEthToWei(text: String): BigInteger? = runCatching {

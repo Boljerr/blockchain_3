@@ -69,7 +69,7 @@ class ContractReader(private val web3: Web3j, private val deployment: Deployment
     suspend fun funds() = Funds(
         earnedWei = call(Abi.earnedWei()).uint(0),
         refundableWei = call(Abi.refundableWei()).uint(0),
-        balanceWei = withContext(Dispatchers.IO) { web3.ethGetBalance(contract, LATEST).send().balance },
+        balanceWei = balance(contract),
         fineAmountWei = call(Abi.fineAmountWei()).uint(0),
         refundWindowSeconds = (call(Abi.refundWindow())[0] as Uint32).value.toLong(),
     )
@@ -131,7 +131,7 @@ class ContractReader(private val web3: Web3j, private val deployment: Deployment
     suspend fun chainNow(): Long = withContext(Dispatchers.IO) {
         web3.ethGetBlockByNumber(LATEST, false).send().block.timestamp.toLong()
     }
-    suspend fun nodeChainId(): Long = withContext(Dispatchers.IO) { web3.ethChainId().send().chainId.toLong() }
+    suspend fun balance(a: String): BigInteger = withContext(Dispatchers.IO) { web3.ethGetBalance(a, LATEST).send().balance }
     suspend fun receipt(hash: String): TransactionReceipt? = withContext(Dispatchers.IO) {
         web3.ethGetTransactionReceipt(hash).send().transactionReceipt.orElse(null)
     }

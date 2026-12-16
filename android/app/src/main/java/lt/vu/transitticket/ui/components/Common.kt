@@ -4,9 +4,7 @@ import android.content.ClipData
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,14 +78,13 @@ import lt.vu.transitticket.util.shortAddress
 import lt.vu.transitticket.util.toEth
 import java.math.BigInteger
 
-/** "0.001 ETH"; long-press shows the exact wei value. */
-@OptIn(ExperimentalFoundationApi::class)
+/** "0.001 ETH"; tap switches to the exact wei value and back. */
 @Composable
-fun EthText(wei: BigInteger, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current) {
+fun EthText(wei: BigInteger, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, decimals: Int = 18) {
     var exact by remember { mutableStateOf(false) }
     Text(
-        if (exact) "$wei wei" else "${wei.toEth()} ETH",
-        modifier.combinedClickable(onLongClickLabel = "Show exact wei", onClick = { exact = false }, onLongClick = { exact = !exact }),
+        if (exact) "$wei wei" else "${wei.toEth(decimals)} ETH",
+        modifier.clickable(onClickLabel = if (exact) "Show ETH" else "Show exact wei") { exact = !exact },
         style = style,
     )
 }

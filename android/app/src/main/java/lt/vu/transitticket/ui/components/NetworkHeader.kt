@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import lt.vu.transitticket.BuildConfig
 import lt.vu.transitticket.ui.app.AppUiState
 
-/** Account, role and network on one line; below it at most one banner, most urgent first. */
+/** Account, balance and role above the network; below them at most one banner, most urgent first. */
 @Composable
 fun NetworkHeader(ui: AppUiState, onSwitchNetwork: () -> Unit, onDisconnect: () -> Unit) = Column {
     Row(
@@ -40,22 +41,27 @@ fun NetworkHeader(ui: AppUiState, onSwitchNetwork: () -> Unit, onDisconnect: () 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val account = ui.account
-        if (account != null) {
-            AddressText(account.address, style = MaterialTheme.typography.titleSmall)
-            RoleChip(ui.role)
-        }
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-            val (status, color) = when {
-                !ui.nodeOk -> "Node offline" to MaterialTheme.colorScheme.error
-                ui.wrongNetwork -> "Wrong network" to MaterialTheme.colorScheme.error
-                else -> "Connected" to MaterialTheme.colorScheme.primary
+        Column(Modifier.weight(1f)) {
+            if (account != null) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    AddressText(account.address, style = MaterialTheme.typography.titleSmall)
+                    ui.balanceWei?.let { EthText(it, style = MaterialTheme.typography.titleSmall, decimals = 4) }
+                    RoleChip(ui.role)
+                }
             }
-            Box(Modifier.size(8.dp).background(color, CircleShape))
-            Text(
-                "  ${BuildConfig.CHAIN_NAME} · $status",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val (status, color) = when {
+                    account == null -> "Not connected" to MaterialTheme.colorScheme.outline
+                    ui.wrongNetwork -> "Wrong network" to MaterialTheme.colorScheme.error
+                    else -> "Connected" to MaterialTheme.colorScheme.primary
+                }
+                Box(Modifier.size(8.dp).background(color, CircleShape))
+                Text(
+                    "  ${BuildConfig.CHAIN_NAME} (${BuildConfig.CHAIN_ID}) · $status",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         if (account != null) {
             var menu by remember { mutableStateOf(false) }
@@ -69,7 +75,6 @@ fun NetworkHeader(ui: AppUiState, onSwitchNetwork: () -> Unit, onDisconnect: () 
     }
     val banner = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     when {
-        !ui.nodeOk -> ErrorBanner("Can't reach the node at ${BuildConfig.RPC_URL}. Is it running and is adb reverse set?", modifier = banner)
         // AppKit reports the relay as down while idle with no session, so only warn once a wallet is connected.
         ui.account != null && !ui.relayOk -> ErrorBanner("No connection to the WalletConnect relay. Check the internet connection.", modifier = banner)
         ui.wrongNetwork -> ErrorBanner("MetaMask is on another network.", "Switch network", onSwitchNetwork, banner)

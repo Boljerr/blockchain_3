@@ -27,6 +27,8 @@ class EthTest {
         assertEquals("0", BigInteger.ZERO.toEth())
         assertEquals("0.001", BigInteger.TEN.pow(15).toEth())
         assertEquals("10000", BigInteger.TEN.pow(22).toEth())
+        assertEquals("9999.9987", BigInteger("9999998765432109876543").toEth(4))
+        assertEquals("0", BigInteger.ONE.toEth(4))
     }
 
     @Test fun `accepts only addresses with a correct checksum or none`() {
