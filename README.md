@@ -8,6 +8,154 @@ VU BGT 4-oji praktinė užduotis. Viešojo transporto bilietų DApp su Android p
 | `v0.2` | Sepolia diegimas ir papildomi testai |
 | `v0.3` | Diegimo patikros komanda ir testai atmestiems ETH pervedimams |
 
+## Modelis
+
+### Problema
+
+Keleiviai perka bilietus iš operatoriaus. Bilietas aktyvuojamas vieną kartą įlipant ir nuo tada galioja nustatytą laiką. Kontrolieriai skiria baudas keleiviams, neturintiems galiojančio bilieto. Pinigus laiko sutartis ir ji nusprendžia, kada jie priklauso operatoriui, o kada gali būti grąžinti keleiviui.
+
+### Dalyviai ir teisės
+
+| Rolė | Kas | Gali | Negali |
+| --- | --- | --- | --- |
+| Operatorius | Sutartį įdiegęs adresas | Pridėti arba išjungti bilietų tipus; pridėti arba pašalinti kontrolierius; nustatyti baudos dydį; užskaityti bilietus, kurių grąžinimo laikotarpis baigėsi; atšaukti baudą (apskundus); išsiimti uždirbtas lėšas | Išsiimti pinigus, kuriuos dar galima grąžinti keleiviams; aktyvuoti ar grąžinti kito asmens bilietą |
+| Kontrolierius | Operatoriaus užregistruoti adresai | Patikrinti, ar keleivis turi galiojantį bilietą; skirti baudą keleiviui be galiojančio bilieto | Bausti keleivį, turintį galiojantį bilietą; liesti bet kokias lėšas |
+| Keleivis | Bet kuris adresas | Pirkti bilietą; aktyvuoti savo bilietą; per grąžinimo laikotarpį grąžinti savo neaktyvuotą bilietą; mokėti savo baudas | Aktyvuoti du kartus; grąžinti bilietą po aktyvavimo ar pasibaigus laikotarpiui; mokėti ar atšaukti kito asmens baudą |
+
+### Bilieto gyvavimo ciklas
+
+```mermaid
+stateDiagram-v2
+    [*] --> Purchased: buyTicket (sumokama tiksli kaina)
+    Purchased --> Active: activate (savininkas)
+    Purchased --> Refunded: refund (savininkas, per grąžinimo laikotarpį)
+    Active --> Expired: praeina expiresAt laikas
+    Refunded --> [*]
+    Expired --> [*]
+```
+
+Būsenos: `Purchased` – nupirktas, `Active` – aktyvuotas, `Refunded` – grąžintas, `Expired` – nebegalioja.
+
+Būsena `Expired` nesaugoma. Ji išvedama iš `expiresAt` ir bloko laiko, todėl bilietui nustoti galioti nereikia jokios transakcijos.
+
+### Baudos gyvavimo ciklas
+
+```mermaid
+stateDiagram-v2
+    [*] --> Issued: issueFine (kontrolierius, keleivis neturi galiojančio bilieto)
+    Issued --> Paid: payFine (nubaustas keleivis, tiksli suma)
+    Issued --> Cancelled: cancelFine (operatorius, apskundus)
+    Paid --> [*]
+    Cancelled --> [*]
+```
+
+Būsenos: `Issued` – skirta, `Paid` – sumokėta, `Cancelled` – atšaukta.
+
+### Taisyklės, kurias užtikrina sutartis
+
+1. Mokėjimas turi tiksliai sutapti su bilieto kaina arba baudos suma wei vienetais.
+2. Bilietą galima aktyvuoti vieną kartą, tik jo savininkui ir tik iš būsenos `Purchased`.
+3. Grąžinti bilietą gali tik savininkas, tik prieš aktyvavimą ir tik kol `block.timestamp < purchasedAt + refundWindow`. Tiksliai termino sekundę grąžinti jau negalima, o operatorius gali bilietą užskaityti. `refundWindow` yra 600 s vietiniame tinkle ir 120 s Sepolia.
+4. Bilieto pinigai lieka grąžintini iki tol, kol bilietas aktyvuojamas, grąžinamas arba užskaitomas. Operatoriaus pajamomis jie tampa tik aktyvavus arba užskaičius bilietą ir įskaitomi vieną kartą, net jei užskaitytas bilietas vėliau aktyvuojamas.
+5. Operatorius gali išsiimti ne daugiau nei `earnedWei`. Grąžintinų pinigų išsiimti niekada negalima.
+6. Kontrolierius gali nubausti keleivį tik tada, kai `hasValidTicket` grąžina `false`. Tiksliai `expiresAt` sekundę bilietas dar galioja.
+7. Baudą gali sumokėti tik nubaustas keleivis ir tik kol ji yra būsenos `Issued`. Atšaukti ją gali tik operatorius ir tik kol ji yra būsenos `Issued`.
+8. Kiekvienas atmestas iškvietimas baigiasi `revert` su specialia klaida (custom error) ir nekeičia sutarties būsenos.
+
+### Sekų diagrama
+
+Pagrindinis srautas eina nuo paruošimo per pirkimą, įlipimą ir patikrinimą iki lėšų išsiėmimo. Trys alternatyvūs blokai yra nesėkmės keliai, kuriuos parodo demonstracija.
+
+```mermaid
+sequenceDiagram
+    actor O as Operatorius
+    actor P as Keleivis
+    actor I as Kontrolierius
+    participant C as TransitTicketing
+
+    Note over O,C: Paruošimas (.NET diegimo CLI)
+    O->>C: addTicketType("Single", price, 5400)
+    O->>C: addInspector(I)
+    O->>C: setFineAmount(fine)
+
+    Note over P,C: Pirkimas
+    P->>C: buyTicket(typeId) + tiksli kaina
+    C-->>P: TicketPurchased (būsena Purchased)
+
+    alt Keleivis persigalvoja (per grąžinimo laikotarpį)
+        P->>C: refund(ticketId)
+        C-->>P: ETH grąžinami, TicketRefunded
+    else Keleivis įlipa
+        P->>C: activate(ticketId)
+        C-->>P: TicketActivated (expiresAt)
+    end
+
+    Note over I,C: Patikrinimas transporto priemonėje
+    I->>C: hasValidTicket(P) [eth_call, nemokamai]
+    C-->>I: true / false
+
+    alt Nėra galiojančio bilieto
+        I->>C: issueFine(P)
+        C-->>P: FineIssued
+        alt Keleivis sumoka
+            P->>C: payFine(fineId) + tiksli suma
+            C-->>O: earnedWei padidėja, FinePaid
+        else Keleivis apskundžia
+            O->>C: cancelFine(fineId)
+            C-->>P: FineCancelled
+        end
+    else Galiojantis bilietas
+        I->>C: issueFine(P)
+        C--xI: revert PassengerHasValidTicket
+    end
+
+    Note over O,C: Užskaitymas
+    O->>C: settle(ticketId) neaktyvuotiems bilietams po laikotarpio
+    O->>C: withdraw(amount, ne daugiau nei earnedWei)
+    C-->>O: ETH išsiųsti, Withdrawn
+```
+
+Žingsnis po žingsnio:
+
+1. .NET CLI su operatoriaus paskyra įdiegia sutartį ir sukuria bilietų tipus, kontrolierių bei baudos dydį dar prieš atidarant programėlę.
+2. Keleivis sumoka tikslią kainą. Pinigai laikomi kaip grąžintini, dar ne uždirbti.
+3. Prieš įlipdamas keleivis gali per laikotarpį grąžinti bilietą. Įlipti reiškia aktyvuoti bilietą: tai paleidžia galiojimo laikrodį, o kaina tampa operatoriaus pajamomis.
+4. Kontrolierius patikrina keleivį nemokamu skaitymo iškvietimu. Bauda galima tik tada, kai sutartis patvirtina, kad galiojančio bilieto nėra.
+5. Baudą arba sumoka keleivis, arba, apskundus, atšaukia operatorius.
+6. Operatorius užskaito bilietus, kurių niekas neaktyvavo ir negrąžino, tada išsiima tik uždirbtas lėšas.
+
+### Apribojimai ir prielaidos
+
+- Sutartis nemato, kas fiziškai yra transporto priemonėje. Ji pasitiki kontrolieriaus sprendimu, kuris adresas priklauso priešais jį esančiam keleiviui (programėlėje adresas rodomas kaip QR kodas).
+- Aktyvavimas yra paties keleivio veiksmas. Keleivis galėtų aktyvuoti bilietą tik pamatęs kontrolierių. Tai žinoma savarankiškai žymimų bilietų silpnybė, o bauda veikia kaip atgrasymo priemonė.
+- Jei keleivis bilieto niekada neaktyvuoja, pinigai lieka grąžintini, kol baigiasi laikotarpis. Po to operatorius juos užskaito kaip pajamas, o keleivis vis tiek gali bilietą aktyvuoti ir važiuoti.
+- Jei kontrolierius skiria klaidingą baudą, vienintelis sprendimas yra operatoriaus atšaukimas. Ginčų sprendimo proceso grandinėje nėra.
+- Laikas imamas iš `block.timestamp`, kurį validatorius gali paslinkti keliomis sekundėmis. Bilietams, matuojamiems minutėmis ar valandomis, tai nereikšminga.
+- Bilietų negalima perleisti kitiems.
+
+### Skirtumai nuo bazinio modelio
+
+| Bazinis pirkimo ir pristatymo modelis | Mūsų modelis |
+| --- | --- |
+| Pardavėjas, pirkėjas, kurjeris | Operatorius, keleivis, kontrolierius su skirtingomis teisėmis |
+| Vienas užsakymas su viena būsenų mašina | Daug kelių tipų bilietų ir atskira baudų būsenų mašina |
+| Atšaukimas, kol pardavėjas nepatvirtino | Grąžinimas tik per laiko langą; jam pasibaigus, užskaitymas |
+| Pristatymą patvirtina žmonės | Galiojimas išvedamas iš laiko (`expiresAt`), kontrolieriai jį tikrina grandinėje |
+| Jokių nuobaudų | Bauda skiriama tik sutarčiai patvirtinus, kad galiojančio bilieto nėra; apskundus bauda atšaukiama |
+| Mokėjimas išmokamas patvirtinus | Pajamos skaičiuojamos aktyvuojant arba užskaitant; grąžintinų pinigų išsiimti niekada negalima |
+
+### Projektiniai sprendimai
+
+| Sprendimas | Svarstyta alternatyva | Kodėl pasirinkome |
+| --- | --- | --- |
+| Tik tikslus mokėjimas | Priimti permoką ir grąžinti grąžą | Nelieka likučių; paprastesnė apskaita ir testai |
+| Kaina tampa pajamomis aktyvuojant arba užskaitant | Pajamos pirkimo metu | Išlaikomas grąžinimo pažadas; balanso invariantą galima įrodyti |
+| Būsena `Expired` išvedama iš laiko | Saugoti `Expired` atskira transakcija | Nereikia nei prižiūrinčio proceso (keeper), nei papildomos transakcijos; būsena negali pasenti |
+| `validUntil` kiekvienam keleiviui | Ciklas per visus keleivio bilietus | Patikrinimo prieš baudą kaina pastovi, todėl gas nedidėja augant istorijai |
+| Grąžinimas mokamas tiesiai kvietėjui, taikant checks-effects-interactions ir apsaugą nuo pakartotinio įėjimo (reentrancy guard) | „Pull“ šablonas su atskiru atsiėmimu | Keleiviui reikia vieno veiksmo; gavėjas visada `msg.sender` |
+| Bilietų negalima perleisti | Perleidžiami bilietai | Aktyvuoto bilieto negalima perduoti kitam asmeniui patikrinimo metu |
+| Operatorius užskaito pasenusius bilietus | Lėšos laukia amžinai | Pinigai neįstringa, jei keleivis niekada neaktyvuoja bilieto |
+
 ## Įrankių palyginimas
 
 | Užduoties pavyzdyje | Projekte | Paskirtis |
@@ -108,6 +256,120 @@ Antras pirkimas sunaudojo 185 840 mažiau gas, nes bilietų sąrašas ir grąži
 
 Faile `android/local.properties` nustatykite `REOWN_PROJECT_ID`. MetaMask pasirinkite tą patį tinklą ir demonstracinę paskyrą. Android adresą ir tinklo ID gauna iš `deployment.json`, o ABI aprašyta [Abi.kt](android/app/src/main/java/lt/vu/transitticket/chain/Abi.kt).
 
+## Android programėlė
+
+Kotlin ir Jetpack Compose programėlė, skirta Android 8.0 ir naujesnei versijai. Sutarties būseną ji skaito tiesiai iš RPC mazgo per web3j, o transakcijas pasirašo MetaMask mobile per Reown AppKit (WalletConnect). Privačių raktų programėlė neturi.
+
+### Architektūra
+
+```mermaid
+flowchart TB
+    subgraph PC["Kompiuteris: diegimas"]
+        Forge["forge build"]
+        CLI[".NET CLI<br/>deploy-local arba deploy-sepolia"]
+        Json["deployment.json<br/>tinklas, chainId, sutarties adresas, diegimo blokas"]
+        Forge -->|"ABI ir baitinis kodas"| CLI
+        CLI -->|"sukuria failą"| Json
+    end
+
+    subgraph App["Telefonas: Android programėlė"]
+        UI["Compose ekranai<br/>keleivio, kontrolieriaus, operatoriaus"]
+        VM["ViewModel klasės<br/>ekrano būsena"]
+        Runner["TxRunner<br/>vienos transakcijos eiga"]
+        Wallet["WalletSession<br/>prisijungusi paskyra"]
+        Reader["ContractReader<br/>web3j ir Abi.kt"]
+        UI <-->|"paspaudimai ir būsena"| VM
+        Wallet -->|"adresas ir tinklas"| VM
+        VM -->|"skaityti duomenis"| Reader
+        VM -->|"vykdyti veiksmą"| Runner
+        Runner -->|"① simuliuoti, ⑤ laukti kvito"| Reader
+        Runner -->|"② prašyti parašo"| Wallet
+    end
+
+    subgraph Phone["Telefonas: piniginė"]
+        MM["MetaMask mobile<br/>saugo raktus ir pasirašo"]
+    end
+
+    subgraph Chain["Tinklas: Anvil 31337 arba Sepolia 11155111"]
+        Node["RPC mazgas"]
+        Contract[("TransitTicketing<br/>bilietai, baudos, ETH")]
+        Node <--> Contract
+    end
+
+    CLI -->|"įdiegia sutartį, bilietų tipus, kontrolierių ir baudos dydį"| Node
+    Json -->|"nukopijuojamas į assets prieš kompiliavimą"| Reader
+    Reader -->|"eth_call, eth_getBalance, eth_getLogs, eth_getBlockByNumber, eth_getTransactionReceipt"| Node
+    Wallet <-->|"③ eth_sendTransaction ir gautas hash<br/>per Reown AppKit (WalletConnect)"| MM
+    MM -->|"④ pasirašyta transakcija"| Node
+```
+
+Skaitymai eina tiesiai į mazgą ir yra nemokami. Rašymai pereina žingsnius ①–⑤, o pasirašyti gali tik MetaMask. Po diegimo .NET CLI programėlės darbe nedalyvauja.
+
+### Ekranai ir sutarties funkcijos
+
+Rolę programėlė nustato iš `operator()` ir `isInspector(account)` prisijungus, į ją sugrįžus ir po kiekvienos transakcijos. Skirtukų slėpimas yra tik patogumas, nes teises kiekvieną kartą tikrina sutartis.
+
+| Ekranas | Rolė | Rodo | Mygtukas → funkcija |
+| --- | --- | --- | --- |
+| Antraštė | Visi | Adresas, ETH likutis, rolė, tinklas ir ryšio būsena | Connect MetaMask, Disconnect (piniginės veiksmai) |
+| Buy | Keleivis | Parduodami bilietų tipai, kaina, trukmė | Buy → `buyTicket` |
+| My tickets | Keleivis | Būsena, galiojimo ir grąžinimo laikas, adreso QR kodas | Activate → `activate`; Refund → `refund` |
+| Fines | Keleivis | Baudos, sumos ir būsenos | Pay → `payFine` |
+| Inspect | Kontrolierius | Įvestas arba nuskenuotas adresas ir patikros rezultatas | Check → `hasValidTicket` (nemokamas skaitymas); Issue fine → `issueFine` |
+| Ticket types | Operatorius | Visi bilietų tipai | Add type → `addTicketType`; On sale → `setTicketTypeActive` |
+| Staff & fines | Operatorius | Kontrolieriai, baudos dydis, skirtos baudos | Add → `addInspector`; Remove → `removeInspector`; Save → `setFineAmount`; Cancel fine → `cancelFine` |
+| Funds | Operatorius | Uždirbtos ir grąžintinos lėšos, užskaitomi bilietai | Settle → `settle`; Withdraw → `withdraw` |
+
+### Transakcijos eiga
+
+1. **Simuliacija.** Tas pats iškvietimas atliekamas per `eth_call`. Jei sutartis jį atmestų, priežastis parodoma dar neatidarius piniginės.
+2. **Pasirašymas.** MetaMask gauna `eth_sendTransaction`. Atmetus rodoma „Cancelled in MetaMask. Nothing was sent.“
+3. **Laukimas.** Programėlė iki 2 minučių laukia kvito ir rodo transakcijos maišą (hash).
+4. **Atnaujinimas.** Ekranas iš naujo perskaito sutarties būseną, o ne spėja ją pats.
+
+### Programėlės paleidimas
+
+Reikia Android Studio 2026.2.2 arba naujesnės, nes projektas naudoja Android Gradle Plugin 9.5.3, taip pat Android SDK 37.1 ir telefono arba emuliatoriaus su MetaMask. [Versijų suderinamumas](https://developer.android.com/build/releases/about-agp)
+
+1. Įdiekite sutartį ir nukopijuokite `deployment.json`, kaip aprašyta skyriuje [Android paruošimas](#android-paruošimas).
+2. Sukurkite projektą svetainėje [dashboard.reown.com](https://dashboard.reown.com) ir į `android/local.properties` įrašykite jo ID. Šio failo nekelkite į Git.
+
+   ```properties
+   REOWN_PROJECT_ID=jūsų_projekto_id
+   SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
+   ```
+
+3. Vietiniam tinklui vykdykite `adb reverse tcp:8545 tcp:8545` ir MetaMask pridėkite tinklą: RPC `http://127.0.0.1:8545`, ID `31337`, valiuta ETH. Emuliatorių paleidus iš naujo, `adb reverse` pakartokite.
+4. Android Studio atidarykite aplanką `android` (ne projekto šaknį), pasirinkite variantą `localDebug` arba `sepoliaDebug` ir spauskite **Run**. Tą patį galima padaryti iš komandinės eilutės su JDK 21:
+
+```sh
+cd android
+./gradlew :app:installLocalDebug
+```
+
+Sistemoje Windows naudokite `.\gradlew.bat`. Vietinis tinklas programėlėje vadinasi „Hardhat Local“, nors mazgą paleidžia Anvil.
+
+### Android testai
+
+```sh
+forge build
+cd android
+./gradlew :app:testLocalDebugUnitTest
+```
+
+| Testai | `v0.2` | `v0.3` | Ką tikrina |
+|---|---:|---:|---|
+| `ContractErrorsTest` | 6 | 6 | Sutarties klaidų iškodavimą ir ar programėlė žino visas ABI klaidas |
+| `EthTest` | 5 | 6 | ETH ir wei konvertavimą, adreso kontrolinę sumą, trukmės formatą |
+| `WalletSessionTest` | – | 2 | Ar sesija be tinkamo adreso laikoma neprisijungusia |
+
+ABI testui reikia `forge build` rezultato. Be jo šis testas praleidžiamas.
+
+### Žinomi apribojimai
+
+- WalletConnect sesijoje yra tik vienas programėlės tinklas, o MetaMask mobile tokioje sesijoje neleidžia jo perjungti. Todėl klaidingo tinklo ekrano bandant su MetaMask iškviesti nepavyko.
+- Piniginės ryšiui reikia interneto net ir naudojant vietinį tinklą, nes WalletConnect veikia per tarpinį serverį.
+
 ## Backend testai ir v0.3 palyginimas
 
 ```sh
@@ -132,6 +394,9 @@ forge coverage --report summary
 | Ignas Šimaitis | GPT-6 (OpenAI Codex) | Pridėti `check-deployment` | Priimta | Išbandyta Anvil ir Sepolia. Aptinka trūkstamą failą, netinkamą tinklą ir pasenusį adresą. |
 | Ignas Šimaitis | GPT-6 (OpenAI Codex) | Papildyti testus | Priimta | Forge tikrina apskaitą po atmesto pervedimo. xUnit tikrina diegimo duomenis. |
 | Ignas Šimaitis | GPT-6 (OpenAI Codex) | Optimizuoti `Fine` ir pridėti `settleMany` | Atmesta | Reikėtų keisti sutarties baitinį kodą ir diegti iš naujo. |
+| Aivaras | Claude Opus 5.5 (Claude Code) | Tuščią AppKit adresą laikyti neprisijungusia pinigine | Priimta | AppKit grąžina `""`, kai sesijoje nėra pasirinkto tinklo paskyros. Su `v0.2` elgsena nepraeina 1 iš 2 `WalletSessionTest` testų, su `v0.3` praeina abu. |
+| Aivaras | Claude Opus 5.5 (Claude Code) | Siūlyti `settle` ir tiksliai termino sekundę | Priimta | Sutartis tai leidžia, bet `v0.2` programėlė bilietą parodydavo sekunde vėliau. Išbandyta emuliatoriuje su imituotu mazgu. |
+| Aivaras | Claude Opus 5.5 (Claude Code) | Išlaikyti rolę, kai mazgas laikinai nepasiekiamas | Priimta | `v0.2` tokiu atveju operatorių ir kontrolierių rodė kaip keleivį. Pataisyta `AppViewModel`, automatinio testo nėra. |
 
 ## Indėliai
 
@@ -139,3 +404,16 @@ forge coverage --report summary
 |---|---|
 | Ignas Šimaitis | .NET CLI, vietinis ir Sepolia diegimas, sutarties įgyvendinimas |
 | Aivaras | Android programėlė, MetaMask integracija, naudotojo sąsaja, sutarties idėja ir įgyvendinimas |
+
+## DI naudojimas
+
+Android programėlės kodas ir testai bei šio README skyriai „Modelis“ ir „Android programėlė“ parengti naudojant Claude Code su modeliu Claude Opus 5.5 (Anthropic). `v0.3` pasiūlymai ir jų patikra pateikti skyriuje [v0.3 patobulinimai](#v03-patobulinimai).
+
+## Šaltiniai
+
+- [Solidity saugumo rekomendacijos](https://docs.soliditylang.org/en/latest/security-considerations.html)
+- [Foundry](https://www.getfoundry.sh/) ir [Nethereum](https://docs.nethereum.com/) dokumentacija
+- [Reown AppKit Android](https://docs.reown.com/appkit/android/core/installation) ir [web3j](https://docs.web3j.io/) dokumentacija
+- [EIP-55](https://eips.ethereum.org/EIPS/eip-55) (adreso kontrolinė suma) ir [EIP-1193](https://eips.ethereum.org/EIPS/eip-1193) (piniginės klaidų kodai)
+- [Compose prisitaikanti navigacija](https://developer.android.com/develop/ui/compose/layouts/adaptive/build-adaptive-navigation)
+- [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) (QR kodų skaitymas)
