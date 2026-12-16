@@ -93,6 +93,7 @@ fun StaffScreen(account: String) {
                             pending = Pending("Remove inspector?", "${a.shortAddress()} can no longer check tickets or issue fines.", "Remove") { vm.removeInspector(a) }
                         }, enabled = !busy) { Text("Remove") }
                     }
+                    DisabledReason(busy)
                 }
             }
             fullSpan {
@@ -136,6 +137,7 @@ fun StaffScreen(account: String) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedButton(onClick = { vm.setFineAmount(wei!!); fineText = "" }, enabled = wei != null && !busy) { Text("Save") }
+                    DisabledReason(busy)
                 }
             }
 
@@ -143,13 +145,16 @@ fun StaffScreen(account: String) {
             if (d.fines.isEmpty()) fullSpan { EmptyState(Icons.AutoMirrored.Outlined.ReceiptLong, "No fines", "Fines issued by inspectors appear here.") }
             items(d.fines, key = { "fine-${it.id}" }) { f ->
                 FineCard(f) {
-                    if (f.status == FineStatus.ISSUED) OutlinedButton(onClick = {
-                        pending = Pending(
-                            "Cancel fine #${f.id}?",
-                            "Cancel fine #${f.id} for ${f.passenger.shortAddress()}? This is the appeal path.",
-                            "Cancel fine",
-                        ) { vm.cancelFine(f) }
-                    }, enabled = !busy) { Text("Cancel fine") }
+                    if (f.status == FineStatus.ISSUED) {
+                        OutlinedButton(onClick = {
+                            pending = Pending(
+                                "Cancel fine #${f.id}?",
+                                "Cancel fine #${f.id} for ${f.passenger.shortAddress()}? This is the appeal path.",
+                                "Cancel fine",
+                            ) { vm.cancelFine(f) }
+                        }, enabled = !busy) { Text("Cancel fine") }
+                        DisabledReason(busy)
+                    }
                 }
             }
         }

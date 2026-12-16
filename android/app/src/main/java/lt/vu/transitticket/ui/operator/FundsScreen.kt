@@ -117,6 +117,7 @@ fun FundsScreen(account: String) {
                     EthText(t.paidWei, style = MaterialTheme.typography.bodyMedium)
                     Text("Bought ${formatDateTime(t.purchasedAt)}", style = MaterialTheme.typography.bodyMedium)
                     OutlinedButton(onClick = { vm.settle(t) }, enabled = !busy) { Text("Settle") }
+                    DisabledReason(busy)
                 }
             }
         }

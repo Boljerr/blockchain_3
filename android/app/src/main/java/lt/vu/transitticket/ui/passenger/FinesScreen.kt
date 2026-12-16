@@ -21,6 +21,7 @@ import lt.vu.transitticket.chain.FineStatus
 import lt.vu.transitticket.ui.ChainViewModel
 import lt.vu.transitticket.ui.components.CardGrid
 import lt.vu.transitticket.ui.components.ConfirmDialog
+import lt.vu.transitticket.ui.components.DisabledReason
 import lt.vu.transitticket.ui.components.EmptyState
 import lt.vu.transitticket.ui.components.FineCard
 import lt.vu.transitticket.ui.components.Refreshable
@@ -54,7 +55,10 @@ fun FinesScreen(account: String) {
             }
             items(fines, key = { it.id }) { f ->
                 FineCard(f) {
-                    if (f.status == FineStatus.ISSUED) Button(onClick = { confirmPay = f }, enabled = !busy) { Text("Pay") }
+                    if (f.status == FineStatus.ISSUED) {
+                        Button(onClick = { confirmPay = f }, enabled = !busy) { Text("Pay") }
+                        DisabledReason(busy)
+                    }
                 }
             }
         }

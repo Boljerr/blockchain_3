@@ -261,7 +261,7 @@ fun FineCard(f: Fine, actions: @Composable RowScope.() -> Unit = {}) = Card(Modi
         Text("Issued ${formatDateTime(f.issuedAt)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         LabeledAddress("Passenger", f.passenger)
         LabeledAddress("Inspector", f.inspector)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
     }
 }
 
