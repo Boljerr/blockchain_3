@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeout
 import lt.vu.transitticket.BuildConfig
 import lt.vu.transitticket.TAG
+import lt.vu.transitticket.util.isAddress
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigInteger
@@ -43,7 +44,7 @@ class WalletSession(private val appContext: Context) : AppKit.ModalDelegate {
     /** Re-read the session. Called on every resume and on every session callback. */
     fun refresh() {
         val a = runCatching { AppKit.getAccount() }.getOrNull()
-        _account.value = a?.let { Account(it.address, it.chain.id) }
+        _account.value = a?.let { accountOrNull(it.address, it.chain.id) }
     }
 
     fun disconnect() = AppKit.disconnect(onSuccess = { _account.value = null }, onError = { Log.e(TAG, "disconnect", it) })
@@ -94,3 +95,7 @@ class WalletSession(private val appContext: Context) : AppKit.ModalDelegate {
     override fun onConnectionStateChange(state: Modal.Model.ConnectionState) { _relayAvailable.value = state.isAvailable }
     override fun onError(error: Modal.Model.Error) { Log.e(TAG, "AppKit", error.throwable) }
 }
+
+/** AppKit returns "" when the session has no account on the selected chain; that is not a usable connection. */
+internal fun accountOrNull(address: String, chainId: String): WalletSession.Account? =
+    if (isAddress(address)) WalletSession.Account(address, chainId) else null
