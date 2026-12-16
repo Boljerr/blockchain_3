@@ -255,6 +255,22 @@ contract TransitTicketingTest {
         _assertFunds(SINGLE_PRICE, 0);
     }
 
+    function testRejectedRefundKeepsTheTicketAndRefundableFunds() public {
+        address passenger = address(new RejectingWallet());
+        ticketing.addTicketType("Single", SINGLE_PRICE, SINGLE_VALIDITY);
+        VM.deal(passenger, 1 ether);
+        VM.prank(passenger);
+        ticketing.buyTicket{value: SINGLE_PRICE}(0);
+
+        VM.expectRevert(TransitTicketing.TransferFailed.selector);
+        VM.prank(passenger);
+        ticketing.refund(0);
+
+        assert(ticketing.displayStatus(0) == TransitTicketing.DisplayStatus.Purchased);
+        assert(passenger.balance == 1 ether - SINGLE_PRICE);
+        _assertFunds(SINGLE_PRICE, 0);
+    }
+
     function testTicketIsValidThroughExpiryAndBlocksFines() public {
         _buySingle();
         _configureFines();
@@ -394,6 +410,27 @@ contract TransitTicketingTest {
         _assertFunds(0, 0);
     }
 
+    function testRejectedWithdrawalKeepsTheEarnings() public {
+        address operator = address(new RejectingWallet());
+        VM.startPrank(operator);
+        ticketing = new TransitTicketing(REFUND_WINDOW);
+        ticketing.addTicketType("Single", SINGLE_PRICE, SINGLE_VALIDITY);
+        VM.stopPrank();
+
+        VM.deal(PASSENGER, 1 ether);
+        VM.startPrank(PASSENGER);
+        ticketing.buyTicket{value: SINGLE_PRICE}(0);
+        ticketing.activate(0);
+        VM.stopPrank();
+
+        VM.expectRevert(TransitTicketing.TransferFailed.selector);
+        VM.prank(operator);
+        ticketing.withdraw(SINGLE_PRICE);
+
+        assert(operator.balance == 0);
+        _assertFunds(0, SINGLE_PRICE);
+    }
+
     function _configureFines() private {
         ticketing.setFineAmount(FINE_AMOUNT);
         ticketing.addInspector(INSPECTOR);
@@ -411,5 +448,11 @@ contract TransitTicketingTest {
         assert(ticketing.refundableWei() == refundable);
         assert(ticketing.earnedWei() == earned);
         assert(address(ticketing).balance == refundable + earned);
+    }
+}
+
+contract RejectingWallet {
+    receive() external payable {
+        revert();
     }
 }

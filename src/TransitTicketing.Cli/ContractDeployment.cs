@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using Nethereum.Contracts;
 using Nethereum.RPC.Eth.DTOs;
@@ -81,12 +82,62 @@ internal static class ContractDeployment
         return (abi, bytecode);
     }
 
+    internal static async Task<DeploymentMetadata> ReadDeploymentAsync(string network, int chainId)
+    {
+        string path = GetDeploymentPath(network);
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"Deployment metadata was not found at {path}. Restore the file or deploy on {network}.");
+
+        string json = await File.ReadAllTextAsync(path);
+        return DeploymentMetadata.FromJson(json, network, chainId);
+    }
+
+    internal static async Task CheckOnChainAsync(Web3 node, DeploymentMetadata metadata)
+    {
+        string code = await node.Eth.GetCode.SendRequestAsync(metadata.Address);
+        if (string.IsNullOrEmpty(code) || code == "0x")
+        {
+            throw new InvalidOperationException(
+                $"No contract code at {metadata.Address} on {metadata.Network}. Check that deployment.json is current.");
+        }
+
+        var (abi, _) = await ReadArtifactAsync();
+        var contract = node.Eth.GetContract(abi, metadata.Address);
+        string operatorAddress = await contract.GetFunction("operator").CallAsync<string>();
+        uint refundWindowSeconds = await contract.GetFunction("refundWindow").CallAsync<uint>();
+        var fineAmountWei = await contract.GetFunction("fineAmountWei").CallAsync<BigInteger>();
+        var ticketTypeCount = await contract.GetFunction("ticketTypeCount").CallAsync<BigInteger>();
+
+        Console.WriteLine($"Network: {metadata.Network} (chain {metadata.ChainId})");
+        Console.WriteLine($"Contract: {metadata.Address}");
+        Console.WriteLine($"Deployment block in metadata: {metadata.DeployBlock}");
+        Console.WriteLine($"Operator: {operatorAddress}");
+        Console.WriteLine($"Refund window: {refundWindowSeconds} seconds");
+        Console.WriteLine($"Fine amount: {fineAmountWei} wei");
+        Console.WriteLine($"Ticket types: {ticketTypeCount}");
+
+        var getTicketType = contract.GetFunction("getTicketType");
+        for (BigInteger id = 0; id < ticketTypeCount; id++)
+        {
+            var ticket = await getTicketType.CallDecodingToDefaultAsync(id);
+            string status = (bool)ticket[3].Result ? "active" : "inactive";
+            Console.WriteLine($"  #{id} {ticket[0].Result} | {ticket[1].Result} wei | {ticket[2].Result} seconds | {status}");
+        }
+
+        Console.WriteLine("Deployment verified.");
+    }
+
+    private static string GetDeploymentPath(string network)
+    {
+        string folder = network == "localhost" ? "local" : network;
+        return Path.GetFullPath(Path.Combine("out", folder, "deployment.json"));
+    }
+
     private static async Task<string> WriteDeploymentAsync(DeploymentMetadata metadata)
     {
-        string folder = metadata.Network == "localhost" ? "local" : metadata.Network;
-        string directory = Path.GetFullPath(Path.Combine("out", folder));
+        string deploymentPath = GetDeploymentPath(metadata.Network);
+        string directory = Path.GetDirectoryName(deploymentPath)!;
         Directory.CreateDirectory(directory);
-        string deploymentPath = Path.Combine(directory, "deployment.json");
         string temporaryPath = Path.Combine(directory, $"deployment-{Guid.NewGuid():N}.tmp");
         try
         {
