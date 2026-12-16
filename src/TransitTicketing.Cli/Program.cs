@@ -19,6 +19,12 @@ try
         case ["deploy-sepolia", var keystorePath, var inspectorAddress]:
             await DeploySepoliaAsync(keystorePath, inspectorAddress);
             return 0;
+        case ["check-deployment", "local"]:
+            await CheckDeploymentAsync(isSepolia: false);
+            return 0;
+        case ["check-deployment", "sepolia"]:
+            await CheckDeploymentAsync(isSepolia: true);
+            return 0;
         case ["gas-scenario"]:
             await RunLocalGasScenarioAsync();
             return 0;
@@ -34,6 +40,7 @@ try
         default:
             Console.Error.WriteLine("Usage: dotnet run --project src/TransitTicketing.Cli -- <command>");
             Console.Error.WriteLine("Commands: deploy-local, deploy-sepolia <keystore-path> <inspector-address>, advance-time <seconds>");
+            Console.Error.WriteLine("check-deployment <local|sepolia>");
             Console.Error.WriteLine("gas-scenario [--sepolia <operator-keystore> <inspector-keystore> <passenger-keystore>]");
             return 1;
     }
@@ -101,6 +108,15 @@ static async Task DeploySepoliaAsync(string keystorePath, string inspectorAddres
     Console.WriteLine($"Operator: {web3.TransactionManager.Account.Address}");
     Console.WriteLine($"Inspector: {inspectorAddress}");
     await ContractDeployment.DeployAndSeedAsync(artifact, web3, inspectorAddress, ContractDeployment.SepoliaChainId);
+}
+
+static async Task CheckDeploymentAsync(bool isSepolia)
+{
+    string network = isSepolia ? "sepolia" : "localhost";
+    int chainId = isSepolia ? ContractDeployment.SepoliaChainId : ContractDeployment.LocalChainId;
+    var metadata = await ContractDeployment.ReadDeploymentAsync(network, chainId);
+    var node = isSepolia ? await ConnectToSepoliaAsync() : await ConnectToChainAsync(localRpcUrl, chainId);
+    await ContractDeployment.CheckOnChainAsync(node, metadata);
 }
 
 static async Task RunLocalGasScenarioAsync()
