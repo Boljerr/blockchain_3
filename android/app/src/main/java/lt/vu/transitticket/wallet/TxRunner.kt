@@ -40,6 +40,10 @@ class TxRunner(private val reader: ContractReader, private val wallet: WalletSes
             return fail(label, e.userMessage)
         } catch (e: IOException) {
             return fail(label, "Cannot reach the blockchain node. Is it running?")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return fail(label, "The blockchain node returned an error. Nothing was sent. Try again.")
         }
 
         _state.value = TxState.AwaitingWallet(label)
