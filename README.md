@@ -275,6 +275,26 @@ Rolę programėlė nustato iš `operator()` ir `isInspector(account)` prisijungu
 | Staff & fines | Operatorius | Kontrolieriai, baudos dydis, skirtos baudos | Add → `addInspector`; Remove → `removeInspector`; Save → `setFineAmount`; Cancel fine → `cancelFine` |
 | Funds | Operatorius | Uždirbtos ir grąžintinos lėšos, užskaitomi bilietai | Settle → `settle`; Withdraw → `withdraw` |
 
+### Ekrano nuotraukos
+
+Nuotraukos padarytos Pixel 9 Pro XL emuliatoriuje (Android 15). Jose matyti Sepolia [matavimų sutarties](https://sepolia.etherscan.io/address/0x159a286ec125336408999a026df03aafb7f809c6) būsena tikruose blokuose nuo `12352023` iki `12352027`, todėl likučiai, bilietai, baudos ir `activate` kvitas yra tikri. Paskyra nustatyta testinėje programėlės kopijoje tiesiogiai, be MetaMask, todėl pats pasirašymas nuotraukose nerodomas. Planšetės vaizdas gautas tame pačiame emuliatoriuje nustačius 1600×2560 px ir 320 dpi ekraną. Gulsčia padėtis, tamsi tema ir dvigubas šrifto dydis patikrinti rankiniu būdu.
+
+| Keleivis: Buy | Keleivis: nupirkti bilietai | Keleivis: aktyvus bilietas | Keleivis: adreso QR |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/01-passenger-buy.png" width="200" alt="Bilietų pirkimas"> | <img src="docs/screenshots/02-passenger-tickets-purchased.png" width="200" alt="Nupirkti bilietai su grąžinimo laiku"> | <img src="docs/screenshots/03-passenger-tickets-active.png" width="200" alt="Aktyvus ir grąžintas bilietai"> | <img src="docs/screenshots/04-passenger-qr.png" width="200" alt="Keleivio adreso QR kodas"> |
+
+| Keleivis: bauda | Kontrolierius: bilietas galioja | Kontrolierius: bilieto nėra | Operatorius: bilietų tipai |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/05-passenger-fines.png" width="200" alt="Nesumokėta bauda"> | <img src="docs/screenshots/06-inspector-valid.png" width="200" alt="Patikra: bilietas galioja"> | <img src="docs/screenshots/07-inspector-no-ticket.png" width="200" alt="Patikra: bilieto nėra, galima skirti baudą"> | <img src="docs/screenshots/08-operator-ticket-types.png" width="200" alt="Bilietų tipai"> |
+
+| Operatorius: kontrolieriai | Operatorius: baudos | Operatorius: lėšos | Pirkimo patvirtinimas |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/09-operator-staff.png" width="200" alt="Kontrolieriai ir baudos dydis"> | <img src="docs/screenshots/10-operator-staff-fines.png" width="200" alt="Skirtos baudos su atšaukimu"> | <img src="docs/screenshots/11-operator-funds.png" width="200" alt="Uždirbtos ir grąžintinos lėšos"> | <img src="docs/screenshots/12-confirm-buy.png" width="200" alt="Pirkimo patvirtinimo langas"> |
+
+| Patvirtinta transakcija | Planšetė: bilietai | Planšetė: lėšos |
+| --- | --- | --- |
+| <img src="docs/screenshots/13-tx-confirmed.png" width="200" alt="Patvirtinta activate transakcija su gas kiekiu"> | <img src="docs/screenshots/14-tablet-passenger-tickets.png" width="300" alt="Planšetėje bilietai dviem stulpeliais"> | <img src="docs/screenshots/15-tablet-operator-funds.png" width="300" alt="Planšetėje šoninė navigacija"> |
+
 ### Transakcijos eiga
 
 1. **Simuliacija.** Tas pats iškvietimas atliekamas per `eth_call`. Jei sutartis jį atmestų, priežastis parodoma dar neatidarius piniginės.
